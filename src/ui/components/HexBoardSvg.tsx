@@ -1,0 +1,339 @@
+import React, { useMemo } from 'react';
+import { CHAR_META, TILE_META } from '../../engine/contentPools';
+import { axialToPixel, hexPolygonPoints, isTileSealed } from '../../engine/hex';
+import type { GameState, PlayerIntentPreview } from '../../engine/types';
+import { TileIcon } from './Icons';
+
+interface HexBoardSvgProps {
+  state: GameState;
+  reachableKeys: Set<string>;
+  selectedTileKey: string | null;
+  aiPreviews: Record<number, PlayerIntentPreview>;
+  canHumanMove: boolean;
+  onSelectTile: (key: string) => void;
+  onMoveTile: (key: string) => void;
+}
+
+const HEX_SIZE = 44;
+
+export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
+  state,
+  reachableKeys,
+  selectedTileKey,
+  aiPreviews,
+  canHumanMove,
+  onSelectTile,
+  onMoveTile,
+}) => {
+  const human = state.players.find((p) => p.isHuman) ?? null;
+
+  const { viewBox, centers } = useMemo(() => {
+    const map: Record<string, { x: number; y: number }> = {};
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const key of state.tileOrder) {
+      const t = state.tiles[key];
+      const p = axialToPixel(t.q, t.r, HEX_SIZE);
+      map[key] = p;
+      minX = Math.min(minX, p.x - HEX_SIZE);
+      maxX = Math.max(maxX, p.x + HEX_SIZE);
+      minY = Math.min(minY, p.y - HEX_SIZE);
+      maxY = Math.max(maxY, p.y + HEX_SIZE);
+    }
+    const pad = 16;
+    return {
+      viewBox: `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`,
+      centers: map,
+    };
+  }, [state.tileOrder, state.tiles]);
+
+  const playersByTile = useMemo(() => {
+    const map: Record<string, typeof state.players> = {};
+    for (const p of state.players) {
+      if (!map[p.posKey]) map[p.posKey] = [];
+      map[p.posKey].push(p);
+    }
+    return map;
+  }, [state.players]);
+
+  const handleTileClick = (key: string) => {
+    if (canHumanMove && reachableKeys.has(key)) {
+      onMoveTile(key);
+    }
+    onSelectTile(key);
+  };
+
+  const activePlayer = state.players[state.activePlayerIndex];
+
+  return (
+    <div className="board-pane">
+      {state.phase !== 'GAME_OVER' && activePlayer && (
+        <div className="board-banner" style={{ borderColor: activePlayer.color }}>
+          {activePlayer.isHuman ? (
+            !activePlayer.hasMovedThisTurn ? (
+              <span>🟢 あなたの手番：緑枠のマスをタップして移動（同マスで待機可）</span>
+            ) : !activePlayer.hasActedThisTurn ? (
+              <span>⚡ 右パネルのメイン行動を1つ選択してください</span>
+            ) : (
+              <span>✅ 行動完了 — 「ターン終了」を押してください</span>
+            )
+          ) : (
+            <span>
+              <strong style={{ color: activePlayer.color }}>{activePlayer.name}</strong> が思考中…
+            </span>
+          )}
+        </div>
+      )}
+
+      <svg className="board-svg" viewBox={viewBox} role="img" aria-label="37ヘックス戦略盤面">
+        <defs>
+          {state.players.map((p) => (
+            <marker
+              key={p.id}
+              id={`arrow-${p.id}`}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={p.color} />
+            </marker>
+          ))}
+        </defs>
+
+        {/* Base Hex Tiles */}
+        {state.tileOrder.map((key) => {
+          const tile = state.tiles[key];
+          const meta = TILE_META[tile.kind];
+          const c = centers[key];
+          const sealed = isTileSealed(tile, state.chapter);
+          const isReachable = canHumanMove && reachableKeys.has(key);
+          const isSelected = selectedTileKey === key;
+          const cityOwner = tile.cityOwnerId !== null ? state.players[tile.cityOwnerId] : null;
+          const altarDone = human ? tile.altarClaimedBy.includes(human.id) : false;
+          const outpostDone = tile.kind === 'OUTPOST' && tile.outpostConqueredBy !== null;
+
+          let stroke = '#33466b';
+          let strokeWidth = 1.6;
+          if (cityOwner) {
+            stroke = cityOwner.color;
+            strokeWidth = tile.cityLevel === 2 ? 3.2 : 2.3;
+          }
+          if (isReachable) {
+            stroke = '#10b981';
+            strokeWidth = 3;
+          }
+          if (isSelected) {
+            stroke = '#f8fafc';
+            strokeWidth = 3.2;
+          }
+
+          return (
+            <g
+              key={key}
+              style={{ cursor: 'pointer', opacity: sealed ? 0.62 : 1 }}
+              onClick={() => handleTileClick(key)}
+            >
+              <polygon
+                points={hexPolygonPoints(c.x, c.y, HEX_SIZE - 2)}
+                fill={meta.bg}
+                stroke={stroke}
+                strokeWidth={strokeWidth}
+                strokeDasharray={isReachable && !isSelected ? '5 2' : undefined}
+              />
+
+              {/* Subtle center glow for Ch3 landmarks */}
+              {(tile.kind === 'DEMON_CASTLE' || tile.kind === 'GRAND_CATHEDRAL' || tile.kind === 'PHANTOM_ALTAR') && (
+                <polygon
+                  points={hexPolygonPoints(c.x, c.y, HEX_SIZE - 8)}
+                  fill="none"
+                  stroke={meta.color}
+                  strokeOpacity={sealed ? 0.25 : 0.65}
+                  strokeWidth="1.2"
+                />
+              )}
+
+              {/* Icon */}
+              <g transform={`translate(${c.x - 10}, ${c.y - 20})`} style={{ pointerEvents: 'none' }}>
+                <TileIcon kind={tile.kind} size={20} color={sealed ? '#64748b' : meta.color} />
+              </g>
+
+              {/* Short label */}
+              <text
+                x={c.x}
+                y={c.y + 12}
+                textAnchor="middle"
+                fill={sealed ? '#94a3b8' : '#e2e8f0'}
+                fontSize="10.5"
+                fontWeight="700"
+                style={{ pointerEvents: 'none' }}
+              >
+                {meta.shortLabel}
+              </text>
+
+              {/* Tile status badges */}
+              {sealed && (
+                <text
+                  x={c.x}
+                  y={c.y + 24}
+                  textAnchor="middle"
+                  fill="#94a3b8"
+                  fontSize="9"
+                  fontWeight="700"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  🔒3章
+                </text>
+              )}
+
+              {tile.kind === 'CITY' && tile.cityLevel > 0 && (
+                <text
+                  x={c.x}
+                  y={c.y + 25}
+                  textAnchor="middle"
+                  fill={cityOwner?.color ?? '#fcd34d'}
+                  fontSize="9.5"
+                  fontWeight="800"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  Lv.{tile.cityLevel}{tile.cityLocked ? '🔒' : ''}
+                </text>
+              )}
+
+              {outpostDone && (
+                <text
+                  x={c.x}
+                  y={c.y + 25}
+                  textAnchor="middle"
+                  fill="#6ee7b7"
+                  fontSize="9"
+                  fontWeight="700"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  ✓制圧
+                </text>
+              )}
+
+              {(tile.kind === 'ALTAR' || tile.kind === 'PHANTOM_ALTAR') && altarDone && (
+                <text
+                  x={c.x}
+                  y={c.y + 25}
+                  textAnchor="middle"
+                  fill="#c4b5fd"
+                  fontSize="9"
+                  fontWeight="700"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  ✓取得済
+                </text>
+              )}
+
+              {tile.kind === 'FOREST' && (
+                <text
+                  x={c.x}
+                  y={c.y + 24}
+                  textAnchor="middle"
+                  fill="#86efac"
+                  fontSize="8.5"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  コスト2
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {/* AI Intent Preview Lines */}
+        {Object.entries(aiPreviews).map(([pidStr, intent]) => {
+          const p = state.players[Number(pidStr)];
+          if (!p || p.isHuman) return null;
+          const from = centers[p.posKey];
+          const to = centers[intent.targetTileKey];
+          if (!from || !to || p.posKey === intent.targetTileKey) return null;
+          return (
+            <line
+              key={`preview-${p.id}`}
+              x1={from.x}
+              y1={from.y}
+              x2={to.x}
+              y2={to.y}
+              stroke={p.color}
+              strokeWidth={intent.isExact ? 2.4 : 1.7}
+              strokeOpacity={intent.isExact ? 0.88 : 0.48}
+              strokeDasharray={intent.isExact ? undefined : '5 4'}
+              markerEnd={`url(#arrow-${p.id})`}
+              style={{ pointerEvents: 'none' }}
+            />
+          );
+        })}
+
+        {/* Player Tokens */}
+        {Object.entries(playersByTile).map(([key, list]) => {
+          const c = centers[key];
+          if (!c) return null;
+          return list.map((p, idx) => {
+            const count = list.length;
+            const spread = count === 1 ? 0 : 12;
+            const angle = count === 1 ? 0 : (Math.PI * 2 * idx) / count - Math.PI / 2;
+            const ox = c.x + (count === 1 ? 18 : Math.cos(angle) * spread);
+            const oy = c.y + (count === 1 ? -16 : Math.sin(angle) * spread - 2);
+            const isActive = p.id === state.activePlayerIndex && state.phase !== 'GAME_OVER';
+            const meta = CHAR_META[p.charId];
+            return (
+              <g key={`token-${p.id}`} style={{ pointerEvents: 'none' }}>
+                {isActive && (
+                  <circle
+                    cx={ox}
+                    cy={oy}
+                    r="13.5"
+                    fill="none"
+                    stroke="#f8fafc"
+                    strokeWidth="2"
+                    opacity="0.9"
+                  />
+                )}
+                <circle
+                  cx={ox}
+                  cy={oy}
+                  r="10.5"
+                  fill={p.color}
+                  stroke="#0b1120"
+                  strokeWidth="2"
+                />
+                <text
+                  x={ox}
+                  y={oy + 3.8}
+                  textAnchor="middle"
+                  fill="#0b1120"
+                  fontSize="11"
+                  fontWeight="900"
+                >
+                  {meta.shortGlyph}
+                </text>
+                {p.sabotageImmune && (
+                  <circle cx={ox + 8} cy={oy - 8} r="4" fill="#38bdf8" stroke="#0b1120" strokeWidth="1" />
+                )}
+                {p.ultCharged && (
+                  <circle cx={ox - 8} cy={oy - 8} r="4.5" fill="#fbbf24" stroke="#0b1120" strokeWidth="1" />
+                )}
+              </g>
+            );
+          });
+        })}
+      </svg>
+
+      <div className="board-legend">
+        <span><strong style={{ color: '#10b981' }}>緑破線</strong>：到達可</span>
+        <span><strong>実線矢印</strong>：AI確定予告(リーチ/奥義/千里眼)</span>
+        <span><strong>破線矢印</strong>：AI方針予告</span>
+        <span><strong style={{ color: '#38bdf8' }}>青点</strong>：妨害免疫</span>
+        <span><strong style={{ color: '#fbbf24' }}>金点</strong>：奥義準備</span>
+      </div>
+    </div>
+  );
+};

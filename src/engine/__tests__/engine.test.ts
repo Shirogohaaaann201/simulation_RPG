@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { getNextAiCommand } from '../ai';
+import { applyCommand, createInitialState } from '../engine';
+import { decideJudgeWinner } from '../progress';
+
+describe('Multi-Victory Strategy RPG Core Engine', () => {
+  it('generates exactly 37 hexes for R=3 and is deterministically reproducible by seed', () => {
+    const a = createInitialState({ seed: 4242, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+    const b = createInitialState({ seed: 4242, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+
+    expect(a.tileOrder.length).toBe(37);
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+
+    const c = createInitialState({ seed: 9999, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+    expect(c.ch2ThemeCandidates).not.toEqual(undefined);
+    expect(JSON.stringify(a.tiles)).not.toBe(JSON.stringify(c.tiles));
+  });
+
+  it('survives full JSON serialization round-trip mid-game identically', () => {
+    let s1 = createInitialState({ seed: 777, maxRounds: 12, humanCharId: null, shuffleSeats: true });
+    for (let i = 0; i < 20 && s1.phase !== 'GAME_OVER'; i++) {
+      s1 = applyCommand(s1, getNextAiCommand(s1)).nextState;
+    }
+    let s2 = JSON.parse(JSON.stringify(s1));
+    for (let i = 0; i < 20 && s1.phase !== 'GAME_OVER'; i++) {
+      const c1 = getNextAiCommand(s1);
+      const c2 = getNextAiCommand(s2);
+      expect(c1).toEqual(c2);
+      s1 = applyCommand(s1, c1).nextState;
+      s2 = applyCommand(s2, c2).nextState;
+    }
+    expect(JSON.stringify(s1)).toBe(JSON.stringify(s2));
+  });
+
+  it('enforces 1-round sabotage immunity until target next turn ends', () => {
+    let s = createInitialState({ seed: 101, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+    // Put P1 adjacent to P0 with enough gold
+    const p0 = s.players[0];
+    const p1 = s.players[1];
+    p1.posKey = p0.posKey;
+    p0.gold = 50;
+    p1.gold = 40;
+
+    const r1 = applyCommand(s, { type: 'SABOTAGE', targetPlayerId: p1.id });
+    expect(r1.ok).toBe(true);
+    expect(r1.nextState.players[1].sabotageImmune).toBe(true);
+    expect(r1.nextState.players[1].movePenalty).toBe(1);
+    expect(r1.nextState.players[1].gold).toBe(25);
+
+    // Next actor P1 ends turn -> immunity clears at end of P1's turn
+    let sNext = applyCommand(r1.nextState, { type: 'END_TURN' }).nextState;
+    expect(sNext.activePlayerIndex).toBe(1);
+    sNext = applyCommand(sNext, { type: 'END_TURN' }).nextState;
+    expect(sNext.players[1].sabotageImmune).toBe(false);
+
+    // Before P1's turn ends, sabotage must be rejected
+    const blocked = createInitialState({ seed: 202, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+    blocked.players[1].posKey = blocked.players[0].posKey;
+    blocked.players[1].sabotageImmune = true;
+    blocked.players[0].gold = 50;
+    const rBlocked = applyCommand(blocked, { type: 'SABOTAGE', targetPlayerId: 1 });
+    expect(rBlocked.ok).toBe(false);
+  });
+
+  it('checks Diplomacy hold victory at start of player turn', () => {
+    let s = createInitialState({ seed: 303, maxRounds: 18, humanCharId: 'GARDE', shuffleSeats: false });
+    const cityTiles = Object.values(s.tiles).filter((t) => t.kind === 'CITY');
+    for (let i = 0; i < 4; i++) {
+      cityTiles[i].cityOwnerId = 0;
+      cityTiles[i].cityLevel = 2;
+    }
+    // End P0 -> P1 -> P2 -> P3 -> P0 starts turn and should win Diplomacy
+    for (let t = 0; t < 4; t++) {
+      s = applyCommand(s, { type: 'END_TURN' }).nextState;
+    }
+    expect(s.phase).toBe('GAME_OVER');
+    expect(s.winner?.playerId).toBe(0);
+    expect(s.winner?.route).toBe('DIPLOMACY');
+    expect(s.winner?.isNaturalVictory).toBe(true);
+  });
+
+  it('resolves judge tiebreaks in strict priority order (max -> total -> level -> gold -> roll)', () => {
+    const s = createInitialState({ seed: 404, maxRounds: 18, humanCharId: null });
+    const [p0, p1, p2, p3] = s.players;
+    p0.progress = { CONQUEST: 60, RESEARCH: 20, DIPLOMACY: 0, RITUAL: 0, max: 60, total: 80, bestRoute: 'CONQUEST' };
+    p1.progress = { CONQUEST: 60, RESEARCH: 30, DIPLOMACY: 0, RITUAL: 0, max: 60, total: 90, bestRoute: 'CONQUEST' };
+    p2.progress = { CONQUEST: 40, RESEARCH: 0, DIPLOMACY: 0, RITUAL: 0, max: 40, total: 40, bestRoute: 'CONQUEST' };
+    p3.progress = { CONQUEST: 40, RESEARCH: 0, DIPLOMACY: 0, RITUAL: 0, max: 40, total: 40, bestRoute: 'CONQUEST' };
+    expect(decideJudgeWinner(s.players, () => 0).playerId).toBe(1);
+
+    // Same max & total -> higher level wins
+    p0.progress.total = 90;
+    p0.level = 7;
+    p1.level = 5;
+    expect(decideJudgeWinner(s.players, () => 0).playerId).toBe(0);
+
+    // Same max, total & level -> higher gold wins
+    p1.level = 7;
+    p0.gold = 100;
+    p1.gold = 150;
+    expect(decideJudgeWinner(s.players, () => 0).playerId).toBe(1);
+  });
+
+  it('keeps src/engine/ completely free of DOM, React, localStorage, and Math.random', () => {
+    const engineDir = join(process.cwd(), 'src', 'engine');
+    const files = readdirSync(engineDir).filter((f) => f.endsWith('.ts'));
+    const forbidden = [/\bwindow\b/, /\bdocument\b/, /\blocalStorage\b/, /Math\.random\s*\(/, /from\s+['"]react['"]/];
+
+    for (const file of files) {
+      const content = readFileSync(join(engineDir, file), 'utf8');
+      for (const rx of forbidden) {
+        expect(rx.test(content), `${file} matched forbidden pattern ${rx}`).toBe(false);
+      }
+    }
+  });
+});
