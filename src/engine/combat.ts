@@ -429,8 +429,17 @@ export function stepCombat(
     combat.playerChargeBonus = 0;
   }
 
-  // Apply enemy shield gain from intent before player strike so GUARD feels fair?
-  // Spec: player acts first, then enemy acts with previewed intent.
+  // Apply enemy intent shield before player attacks so GUARD/shield intents visibly protect this turn
+  // (SHD-ignoring skills and poison bypass it naturally).
+  if (intent.shieldGain > 0) {
+    combat.enemy.shield += intent.shieldGain;
+    combat.log.push({
+      turn: combat.turn,
+      text: `${combat.enemy.name}が防御態勢！（敵SHD+${intent.shieldGain}）`,
+      tone: 'enemy',
+    });
+  }
+
   if (playerActsWithAttack) {
     const pWeak = combat.playerStatuses.weakened > 0;
     const eVuln = combat.enemy.statuses.vulnerable > 0;
@@ -445,8 +454,12 @@ export function stepCombat(
     const parts: string[] = [`元${Math.round(playerBaseDmg)}`];
     if (pWeak) parts.push(`×${balance.weakenedMult}脱力`);
     if (eVuln) parts.push(`×${balance.vulnerableMult}脆弱`);
-    if (combat.enemy.shield > 0) parts.push(ignoreEnemyShield ? 'SHD無視' : `-敵SHD${combat.enemy.shield}`);
-    const breakdown = parts.length > 1 ? `（${parts.join(' ')}）` : '';
+    if (combat.enemy.shield > 0) {
+      parts.push(ignoreEnemyShield ? 'SHD無視' : `-敵SHD${combat.enemy.shield}`);
+    } else {
+      parts.push('敵SHD0');
+    }
+    const breakdown = `（${parts.join(' ')}）`;
     combat.enemy.hp = Math.max(0, combat.enemy.hp - dmg);
     combat.log.push({
       turn: combat.turn,
@@ -465,10 +478,7 @@ export function stepCombat(
     return { combat, nextRngState: rng, consumedItemIndex, fleeGoldPaid, bonusGoldEarned };
   }
 
-  // Enemy turn (executes previewed intent)
-  if (intent.shieldGain > 0) {
-    combat.enemy.shield += intent.shieldGain;
-  }
+  // Enemy turn (executes previewed intent; shieldGain was already raised at start of turn)
   if (intent.atkBuff) {
     combat.enemy.chargeBonus += intent.atkBuff;
   }

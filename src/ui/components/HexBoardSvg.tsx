@@ -145,8 +145,8 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
             strokeWidth = 3;
           }
           if (isSelected) {
-            stroke = '#f8fafc';
-            strokeWidth = 3.2;
+            stroke = '#fde047';
+            strokeWidth = 3.5;
           }
 
           return (
@@ -325,9 +325,9 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
           if (!c) return null;
           return list.map((p, idx) => {
             const count = list.length;
-            const ox = count === 1 ? c.x + 19 : c.x + (idx - (count - 1) / 2) * 14;
-            const oy = count === 1 ? c.y - 18 : c.y - 21;
-            const r = count === 1 ? 9.5 : 8;
+            const ox = count === 1 ? c.x + 20 : c.x + (idx - (count - 1) / 2) * 14;
+            const oy = count === 1 ? c.y - 21 : c.y - 22;
+            const r = count === 1 ? 8.8 : 7.6;
             const isActive = p.id === state.activePlayerIndex && state.phase !== 'GAME_OVER';
             const meta = CHAR_META[p.charId];
             return (
@@ -374,10 +374,11 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
       </svg>
 
       <div className="board-legend">
+        <span><strong style={{ color: '#fde047' }}>黄枠</strong>：選択中</span>
         <span><strong style={{ color: '#10b981' }}>緑破線</strong>：到達可</span>
-        <span><strong>実線矢印</strong>：AI確定予告(リーチ/奥義/千里眼)</span>
-        <span><strong>破線矢印</strong>：AI方針予告</span>
-        <span><strong style={{ color: '#38bdf8' }}>青点</strong>：妨害免疫</span>
+        <span><strong>実線矢印</strong>：AI確定予告</span>
+        <span><strong>破線矢印</strong>：AI方針</span>
+        <span><strong style={{ color: '#38bdf8' }}>青点</strong>：免疫</span>
         <span><strong style={{ color: '#fbbf24' }}>金点</strong>：奥義準備</span>
       </div>
     </div>

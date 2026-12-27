@@ -2,12 +2,21 @@ import React, { useState } from 'react';
 import { ACTIVE_BALANCE } from '../../engine/balanceConfig';
 import { CONSUMABLE_POOL } from '../../engine/contentPools';
 import type { CombatCommandAction, CombatState, PlayerState, StatusEffects } from '../../engine/types';
+import type { ConfirmMode } from '../../platform/storage';
 
 interface CombatModalProps {
   combat: CombatState;
   player: PlayerState;
+  confirmMode: ConfirmMode;
+  onCycleConfirmMode: () => void;
   onAction: (action: CombatCommandAction) => void;
 }
+
+const CONFIRM_LABEL: Record<ConfirmMode, string> = {
+  ALL: '全部',
+  IMPORTANT: '重要',
+  OFF: 'OFF',
+};
 
 const StatusBadges: React.FC<{ statuses: StatusEffects }> = ({ statuses }) => {
   return (
@@ -40,11 +49,19 @@ function calcPreviewDmg(
   return Math.max(0, scaled - shd);
 }
 
-export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onAction }) => {
+export const CombatModal: React.FC<CombatModalProps> = ({
+  combat,
+  player,
+  confirmMode,
+  onCycleConfirmMode,
+  onAction,
+}) => {
   const [subMode, setSubMode] = useState<'MAIN' | 'SKILL' | 'ITEM'>('MAIN');
   const enemy = combat.enemy;
   const intent = enemy.intents[Math.min(combat.turn - 1, enemy.intents.length - 1)];
 
+  // Enemy raises shieldGain BEFORE player attacks on this turn (matches combat.ts)
+  const expectedEnemyShield = enemy.shield + intent.shieldGain;
   const rawPlayerAtk = combat.playerAtk * (1 + combat.playerChargeBonus);
   const pWeak = combat.playerStatuses.weakened > 0;
   const eVuln = enemy.statuses.vulnerable > 0;
@@ -52,31 +69,34 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
     rawPlayerAtk,
     pWeak,
     eVuln,
-    enemy.shield,
+    expectedEnemyShield,
     false
   );
   const pCalcParts: string[] = [`元${Math.round(rawPlayerAtk)}`];
   if (pWeak) pCalcParts.push(`×${ACTIVE_BALANCE.weakenedMult}脱力`);
   if (eVuln) pCalcParts.push(`×${ACTIVE_BALANCE.vulnerableMult}脆弱`);
-  if (enemy.shield > 0) pCalcParts.push(`-敵SHD${enemy.shield}`);
-  const pCalcNote = pCalcParts.length > 1 ? ` (${pCalcParts.join(' ')})` : '';
+  if (expectedEnemyShield > 0) pCalcParts.push(`-敵SHD${expectedEnemyShield}`);
+  else pCalcParts.push('敵SHD0');
+  const pCalcNote = ` (${pCalcParts.join(' ')})`;
 
-  const rawEnemyDmg = intent.baseDamage * (1 + enemy.chargeBonus);
+  // Include intent.atkBuff so BUFF_SELF previews match actual combat.ts execution!
+  const rawEnemyDmg = intent.baseDamage * (1 + enemy.chargeBonus + (intent.atkBuff ?? 0));
+  const eWeak = enemy.statuses.weakened > 0;
+  const pVuln = combat.playerStatuses.vulnerable > 0;
   const effectivePlayerShd = intent.breaksShield ? 0 : combat.playerShield;
   const estEnemyDmgAfterShd = calcPreviewDmg(
     rawEnemyDmg,
-    enemy.statuses.weakened > 0,
-    combat.playerStatuses.vulnerable > 0,
+    eWeak,
+    pVuln,
     effectivePlayerShd,
     false
   );
-  const estEnemyDmgRaw = calcPreviewDmg(
-    rawEnemyDmg,
-    enemy.statuses.weakened > 0,
-    combat.playerStatuses.vulnerable > 0,
-    0,
-    true
-  );
+  const estEnemyDmgRaw = calcPreviewDmg(rawEnemyDmg, eWeak, pVuln, 0, true);
+  const eCalcParts: string[] = [`元${Math.round(rawEnemyDmg)}`];
+  if (intent.atkBuff) eCalcParts.push('強化込');
+  if (eWeak) eCalcParts.push(`×${ACTIVE_BALANCE.weakenedMult}脱力`);
+  if (pVuln) eCalcParts.push(`×${ACTIVE_BALANCE.vulnerableMult}脆弱`);
+  if (effectivePlayerShd > 0) eCalcParts.push(`-SHD${effectivePlayerShd}`);
 
   const readySkills = combat.playerSkills.filter((s) => s.cooldown === 0 && !(s.oncePerCombat && s.used));
   const combatItems = player.consumables
@@ -88,26 +108,42 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
     ? estEnemyDmgRaw
     : calcPreviewDmg(
         rawEnemyDmg,
-        enemy.statuses.weakened > 0,
-        combat.playerStatuses.vulnerable > 0,
+        eWeak,
+        pVuln,
         combat.playerShield + defendGain,
         false
       );
 
+  const hasGambler = player.contracts.includes('C3_GAMBLER_CROWN');
+  const losePct = Math.round((ACTIVE_BALANCE.loseGoldRatio + (hasGambler ? 0.1 : 0)) * 100);
+
   return (
     <div className="modal-backdrop">
       <div className="modal-box" style={{ borderColor: '#f43f5e' }}>
-        <div className="modal-header" style={{ marginBottom: 8 }}>
-          <h2>⚔ 3手ミニ戦術バトル — 第 {combat.turn} / {combat.maxTurns} 手</h2>
-          <span className="tag" style={{ borderColor: '#fbbf24', color: '#fde68a' }}>
-            報酬 {enemy.goldReward}G
-          </span>
+        <div className="modal-header" style={{ marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
+          <h2 style={{ fontSize: 15.5 }}>⚔ 3手ミニ戦術バトル — 第 {combat.turn} / {combat.maxTurns} 手</h2>
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+            <button
+              type="button"
+              className={confirmMode !== 'OFF' ? 'pill-btn active' : ''}
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+              onClick={onCycleConfirmMode}
+              title="戦闘中の確認モーダル切替"
+            >
+              確認:{CONFIRM_LABEL[confirmMode]}
+            </button>
+            <span className="tag" style={{ borderColor: '#fbbf24', color: '#fde68a' }}>
+              報酬 {enemy.goldReward}G
+            </span>
+          </div>
         </div>
 
         <div className="combat-rules-strip">
           <span><strong>勝利：</strong>3手以内に敵HP 0</span>
           <span><strong>引分：</strong>3手終了で押し返し（損失なし）</span>
-          <span><strong>敗北：</strong>HP 0で撤退（G-{Math.round(ACTIVE_BALANCE.loseGoldRatio * 100)}%、進捗/Lv維持）</span>
+          <span>
+            <strong>敗北：</strong>HP 0で撤退（G-{losePct}%{hasGambler ? '[契約込]' : ''}・進捗/Lv維持）
+          </span>
         </div>
 
         <div className="intent-box">
@@ -117,11 +153,9 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
           </span>
           <span style={{ fontWeight: 700, color: '#fecdd3', textAlign: 'right' }}>
             想定 {estEnemyDmgAfterShd}ダメ
-            {effectivePlayerShd > 0 && estEnemyDmgRaw !== estEnemyDmgAfterShd && (
-              <span style={{ fontSize: 10.5, color: '#93c5fd', fontWeight: 500 }}>
-                {' '}(元{estEnemyDmgRaw}−SHD{effectivePlayerShd})
-              </span>
-            )}
+            <span style={{ fontSize: 10, color: '#93c5fd', fontWeight: 500 }}>
+              {' '}({eCalcParts.join(' ')})
+            </span>
             {intent.shieldGain > 0 ? ` / 敵SHD+${intent.shieldGain}` : ''}
             {intent.breaksShield ? ' / 破盾' : ''}
           </span>
@@ -159,7 +193,9 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
               <strong style={{ color: '#fda4af' }}>{enemy.name}</strong>
               <span style={{ fontSize: 11.5 }}>
                 ATK <strong>{Math.round(enemy.atk * (1 + enemy.chargeBonus))}</strong>
-                {enemy.shield > 0 && <span style={{ color: '#38bdf8' }}> / SHD {enemy.shield}</span>}
+                {expectedEnemyShield > 0 && (
+                  <span style={{ color: '#38bdf8' }}> / SHD {expectedEnemyShield}{enemy.shield === 0 ? '(予告)' : ''}</span>
+                )}
               </span>
             </div>
             <div className="hp-bar">
@@ -264,6 +300,9 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
 
         {subMode === 'ITEM' && (
           <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 11, color: '#fde68a', padding: '2px 4px' }}>
+              ※ 道具の使用は戦闘の<strong>1手を消費</strong>します（煙玉は即離脱）。
+            </div>
             {combatItems.length === 0 && (
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 6px' }}>
                 戦闘中に使用できる消耗品を持っていません。
@@ -283,7 +322,7 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
                   <strong>{it.def.name}</strong>
                   <div style={{ fontSize: 10.5 }}>{it.def.description}</div>
                 </div>
-                <span>使う</span>
+                <span>使う(1手)</span>
               </button>
             ))}
             <button

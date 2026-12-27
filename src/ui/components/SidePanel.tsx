@@ -68,12 +68,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const discountPct = Math.round((1 - discountMult) * 100);
 
   const enemySource = currentTile ? getTileEnemySource(currentTile) : null;
-  const canFightTile =
-    isHumanTurn &&
-    !human.hasActedThisTurn &&
+  const hasEnemyTarget =
     enemySource !== null &&
     !(enemySource === 'ALTAR_GUARD' && currentTile.altarClaimedBy.includes(human.id)) &&
     !(enemySource === 'DEMON_LORD' && state.chapter < 3);
+  const canFightTile = isHumanTurn && !human.hasActedThisTurn && hasEnemyTarget;
 
   const sweepEval = React.useMemo(() => {
     if (!canFightTile || !enemySource || enemySource === 'DEMON_LORD') return null;
@@ -113,15 +112,22 @@ export const SidePanel: React.FC<SidePanelProps> = ({
       ? recentLogsAll
       : recentLogsAll.filter(
           (l) =>
+            l.category === 'SYSTEM' ||
             l.category === 'REACH' ||
             l.category === 'WIN' ||
             l.category === 'ERA' ||
             l.category === 'CONTRACT' ||
             l.category === 'SABOTAGE' ||
             l.text.includes('買収') ||
-            l.text.includes('制圧')
+            l.text.includes('制圧') ||
+            l.text.includes('Lv.2')
         );
   const actedHint = isHumanTurn && human.hasActedThisTurn ? ' (行動済)' : '';
+  const hasSageRod = human.weaponId === 'WPN_SAGE_ROD';
+  const hasFlood = state.activeEraTheme === 'CH2_FORBIDDEN_FLOOD';
+  const libProbNotes: string[] = [];
+  if (hasSageRod) libProbNotes.push('錫杖50%+1');
+  if (hasFlood) libProbNotes.push('氾濫34%+1');
 
   const cityBaseLabel = (() => {
     if (!currentTile || !cityInfo?.action) return '';
@@ -219,6 +225,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 </div>
                 <div className="route-mini-detail">
                   解読 {human.researchPoints}/{ACTIVE_BALANCE.researchTargetPoints}pt
+                  {human.researchPoints >= ACTIVE_BALANCE.researchTargetPoints && !human.researchDeclared ? '（宣言待95%）' : ''}
                 </div>
               </div>
               <div className="route-mini" style={{ color: '#f59e0b' }}>
@@ -372,13 +379,17 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'LIBRARY_STUDY' })}
                   >
                     <div>
-                      <span>禁書を解読{libInfo.isRepeat && !libInfo.isMilestoneEligible ? '（連用-1pt）' : ''}</span>
+                      <span>
+                        禁書を解読{libInfo.isRepeat && !libInfo.isMilestoneEligible ? '（連用-1pt）' : libInfo.isRepeat ? '（連用免除）' : ''}
+                        {actedHint && <span className="disable-hint">{actedHint}</span>}
+                      </span>
                       <span className="action-btn-sub">
                         現在 {human.researchPoints}/{ACTIVE_BALANCE.researchTargetPoints}pt
                         {human.vargasWorkBoost ? ' / 工作+1pt適用' : ''}
+                        {libProbNotes.length > 0 ? ` / 確率ボーナス:${libProbNotes.join('・')}` : ''}
                       </span>
                     </div>
-                    <span>+{libInfo.points}pt</span>
+                    <span>+{libInfo.points}pt{libProbNotes.length > 0 ? '~' : ''}</span>
                   </button>
                 </>
               )}
@@ -406,7 +417,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                         <span className="action-btn-sub">※未ロック中は買収対象！ロックで連邦％は増えず買収コスト2倍</span>
                       )}
                       {cityInfo.action === 'CITY_UPGRADE_LV2' && (
-                        <span className="action-btn-sub">※強化直後は未ロック（次ターンでロック保護可能）</span>
+                        <span className="action-btn-sub">※強化直後は未ロックで「買収可」／次Tロックでコスト2倍</span>
                       )}
                     </div>
                     <span>-{cityInfo.cost}G</span>
@@ -551,13 +562,14 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 </>
               )}
 
-              {/* Combat / Sweep */}
-              {canFightTile && enemySource && (
+              {/* Combat / Sweep (kept visible as disabled after acting for clarity) */}
+              {hasEnemyTarget && enemySource && (
                 <div className="action-row">
                   <button
                     type="button"
                     className="btn-danger"
                     style={{ flex: 1 }}
+                    disabled={!canFightTile}
                     onClick={() =>
                       onDispatch({
                         type: 'START_COMBAT',
@@ -572,7 +584,12 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       })
                     }
                   >
-                    ⚔ {enemySource === 'DEMON_LORD' ? `魔王戦 (前哨弱体-${Math.min(3, outpostsDefeated) * Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%)` : '戦闘開始'}
+                    ⚔ {enemySource === 'DEMON_LORD'
+                      ? `魔王戦 (前哨弱体-${Math.min(3, outpostsDefeated) * Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%)`
+                      : enemySource === 'ALTAR_GUARD'
+                        ? '守護精霊戦'
+                        : '戦闘開始'}
+                    {actedHint && <span className="disable-hint">{actedHint}</span>}
                   </button>
                   {sweepEval?.canSweep && (
                     <button
@@ -626,22 +643,29 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 </button>
               )}
 
-              {/* Sabotage targets (distance 0..1) */}
-              {sabotageTargets.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="action-btn btn-danger"
-                  disabled={!isHumanTurn || human.hasActedThisTurn || human.gold < sabCost}
-                  onClick={() => onDispatch({ type: 'SABOTAGE', targetPlayerId: t.id })}
-                >
-                  <span>
-                    妨害：{t.name}（距離{hexDistanceKeys(human.posKey, t.posKey)}・減速＋奪取）
-                    {human.gold < sabCost && <span className="disable-hint">(G不足)</span>}
-                  </span>
-                  <span>-{sabCost}G</span>
-                </button>
-              ))}
+              {/* Sabotage targets (visually separated from combat start!) */}
+              {sabotageTargets.length > 0 && (
+                <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 5, marginTop: 2, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ fontSize: 10, color: '#fcd34d' }}>ライバル妨害（別枠・蓄積進捗は減らない）</div>
+                  {sabotageTargets.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className="action-btn btn-gold"
+                      style={{ borderColor: '#d97706' }}
+                      disabled={!isHumanTurn || human.hasActedThisTurn || human.gold < sabCost}
+                      onClick={() => onDispatch({ type: 'SABOTAGE', targetPlayerId: t.id })}
+                    >
+                      <span>
+                        妨害：{t.name}（距離{hexDistanceKeys(human.posKey, t.posKey)}・減速＋奪取）
+                        {actedHint && <span className="disable-hint">{actedHint}</span>}
+                        {!actedHint && human.gold < sabCost && <span className="disable-hint">(G不足)</span>}
+                      </span>
+                      <span>-{sabCost}G</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {sabotageTargets.length === 0 && immuneNearby.length > 0 && (
                 <div style={{ fontSize: 10.5, color: 'var(--text-dim)', padding: '2px 4px' }}>
                   ※隣接中の {immuneNearby.map((p) => p.name).join('・')} は妨害免疫中のため対象外
@@ -687,11 +711,12 @@ export const SidePanel: React.FC<SidePanelProps> = ({
               <div className="action-row">
                 <button
                   type="button"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, fontSize: 11.5 }}
                   disabled={!isHumanTurn || human.hasActedThisTurn}
                   onClick={() => onDispatch({ type: 'REST' })}
                 >
-                  休息 (+HP / +{human.contracts.includes('C3_IRON_MONOPOLY') ? 0 : ACTIVE_BALANCE.restGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 5 : 0)}G){actedHint}
+                  <div>休息 (+HP / +{human.contracts.includes('C3_IRON_MONOPOLY') ? 0 : ACTIVE_BALANCE.restGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 5 : 0)}G)</div>
+                  {actedHint && <span className="action-btn-sub">行動済</span>}
                 </button>
                 <button
                   type="button"

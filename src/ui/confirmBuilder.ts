@@ -260,13 +260,15 @@ export function buildConfirmForCommand(
         },
       };
     }
+    const hasGambler = human.contracts.includes('C3_GAMBLER_CROWN');
+    const losePct = Math.round((b.loseGoldRatio + (hasGambler ? 0.1 : 0)) * 100);
     return {
       spec: {
         title: src === 'DEMON_LORD' ? '魔王戦の開始確認' : '戦闘開始の確認',
         summary: `${getTileDisplayName(curTile)} の敵（${src === 'DEMON_LORD' ? '魔王ゼノヴァ' : TILE_META[curTile.kind].label}）と3手戦術バトルを開始します。`,
         details: [
-          { label: '敵目安', value: `HP ${dummy.maxHp} / ATK ${dummy.atk} / 報酬 ${dummy.goldReward}G`, tone: 'warn' },
-          { label: '勝利/敗北', value: '3手以内撃破で勝利・引分は損失なし・HP0は撤退(-20%G)' },
+          { label: '敵目安', value: `HP ${dummy.maxHp} / ATK ${dummy.atk} / 報酬 ${dummy.goldReward}G`, tone: 'warn', stacked: true },
+          { label: '勝敗ルール', value: `3手以内撃破で勝利・引分は損失なし・HP0は撤退(G-${losePct}%${hasGambler ? '[契約込]' : ''})`, stacked: true },
         ],
         warning: src === 'DEMON_LORD' ? '強敵です！HP・傭兵・前哨制圧状況を確認してください。' : undefined,
         confirmLabel: '戦闘開始',
@@ -278,12 +280,15 @@ export function buildConfirmForCommand(
   if (cmd.type === 'USE_FACILITY') {
     if (cmd.action === 'LIBRARY_STUDY') {
       const lib = getLibraryGain(state, human, curTile.key, b);
+      const bonusNotes: string[] = [];
+      if (human.weaponId === 'WPN_SAGE_ROD') bonusNotes.push('賢者の錫杖50%で+1pt');
+      if (state.activeEraTheme === 'CH2_FORBIDDEN_FLOOD') bonusNotes.push('禁書の氾濫34%で+1pt');
       return {
         spec: {
           title: '禁書解読の確認',
           summary: `${getTileDisplayName(curTile)} で禁書を解読します（メイン行動を消費）。`,
           details: [
-            { label: '獲得pt', value: `+${lib.points}pt（${human.researchPoints} → ${human.researchPoints + lib.points}/${b.researchTargetPoints}pt）`, tone: 'good' },
+            { label: '獲得pt', value: `+${lib.points}pt${bonusNotes.length > 0 ? `（＋確率:${bonusNotes.join('・')}）` : ''}（現在 ${human.researchPoints}/${b.researchTargetPoints}pt）`, tone: 'good', stacked: bonusNotes.length > 0 },
             { label: '成長pt', value: lib.isMilestoneEligible ? '+1pt（マイルストーン）' : '0pt（同じ図書館を連用）', tone: lib.isMilestoneEligible ? 'good' : 'warn' },
           ],
           warning: lib.isRepeat && !lib.isMilestoneEligible ? '前回と同じ図書館のため、獲得pt減少＆成長ptなしになります。' : undefined,
@@ -496,8 +501,8 @@ export function buildConfirmForCommand(
       return {
         spec: {
           title: `道具「${def?.name ?? ''}」の使用`,
-          summary: `${c.turn}手目の行動として消費します。`,
-          details: [{ label: '効果', value: def?.description ?? '', tone: 'good' }],
+          summary: `${c.turn}手目の行動として消費します（1手を消費／煙玉は即離脱）。`,
+          details: [{ label: '効果', value: def?.description ?? '', tone: 'good', stacked: true }],
           confirmLabel: '使う',
           tone: 'primary',
         },

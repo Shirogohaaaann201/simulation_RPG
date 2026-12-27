@@ -133,11 +133,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button type="button" onClick={onOpenRecords}>
               戦績 {clearedCount}/16
             </button>
-            {savedRun && (
-              <button type="button" className="btn-gold" onClick={onContinue}>
-                続きから再開 (R{savedRun.round})
-              </button>
-            )}
+            {savedRun && (() => {
+              const savedHuman = savedRun.players.find((p) => p.isHuman);
+              const hName = savedHuman ? savedHuman.name : '観戦';
+              return (
+                <button type="button" className="btn-gold" onClick={onContinue}>
+                  続きから再開 ({hName} / R{savedRun.round}/{savedRun.maxRounds} / #{savedRun.seed})
+                </button>
+              );
+            })()}
             <button type="button" className="btn-primary" style={{ padding: '8px 18px', fontSize: 13.5 }} onClick={handleStart}>
               ゲーム開始
             </button>

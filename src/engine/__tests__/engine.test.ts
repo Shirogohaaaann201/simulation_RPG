@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getNextAiCommand } from '../ai';
 import { ACTIVE_BALANCE } from '../balanceConfig';
+import { createCombatState, stepCombat } from '../combat';
 import { CHAR_META, TILE_META } from '../contentPools';
 import { applyCommand, createInitialState } from '../engine';
 import { getTileDisplayName } from '../hex';
@@ -140,5 +141,44 @@ describe('Multi-Victory Strategy RPG Core Engine', () => {
     const names = new Set(cities.map((c) => getTileDisplayName(c)));
     expect(names.size).toBe(6);
     expect([...names].every((n) => !n.startsWith('自由都市'))).toBe(true);
+  });
+
+  it('raises enemy GUARD shield before player attack and applies BUFF_SELF atkBuff cleanly', () => {
+    const s = createInitialState({ seed: 555, maxRounds: 18, humanCharId: 'VARGAS' });
+    const p = s.players[0];
+    p.atk = 15;
+    const combat = createCombatState(
+      p,
+      {
+        name: 'テスト兵',
+        sourceKind: 'HUNTING_LOW',
+        archetype: 'BRUTE',
+        tileKey: p.posKey,
+        hp: 40,
+        maxHp: 40,
+        atk: 10,
+        shield: 0,
+        goldReward: 20,
+        statuses: { poison: 0, vulnerable: 0, weakened: 0 },
+        chargeBonus: 0,
+        outpostDebuffCount: 0,
+        intents: [
+          { kind: 'GUARD', label: '剛殻防御', baseDamage: 5, shieldGain: 6 },
+          { kind: 'BUFF_SELF', label: '雄叫び', baseDamage: 8, shieldGain: 0, atkBuff: 0.25 },
+          { kind: 'STRIKE', label: '打撃', baseDamage: 8, shieldGain: 0 },
+        ],
+      },
+      null
+    );
+
+    // Turn 1: enemy raises shield 6 BEFORE player's 15 ATK -> deals 9 damage
+    const r1 = stepCombat(combat, { kind: 'ATTACK' }, p, ACTIVE_BALANCE, 123);
+    expect(r1.combat.enemy.hp).toBe(31);
+    expect(r1.combat.enemy.shield).toBe(0); // reset at end of turn
+
+    // Turn 2: enemy BUFF_SELF (+0.25) raises baseDamage 8 -> 10 before dealing damage
+    const startHp = r1.combat.playerHp;
+    const r2 = stepCombat(r1.combat, { kind: 'ATTACK' }, p, ACTIVE_BALANCE, r1.nextRngState);
+    expect(startHp - r2.combat.playerHp).toBe(10);
   });
 });

@@ -382,6 +382,8 @@ export const App: React.FC = () => {
         <CombatModal
           combat={gameState.activeCombat}
           player={human}
+          confirmMode={meta.confirmMode}
+          onCycleConfirmMode={handleCycleConfirmMode}
           onAction={(action) => requestHumanCommand({ type: 'COMBAT_ACTION', action })}
         />
       )}
