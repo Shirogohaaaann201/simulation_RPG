@@ -8,6 +8,7 @@ export interface MetaRecords {
   saveVersion: number;
   muted: boolean;
   aiSpeed: AiSpeed;
+  confirmActions: boolean;
   /** Key format: `${charId}:${route}` -> clear count */
   clears: Record<string, number>;
   bestRounds: Record<string, number>;
@@ -20,6 +21,7 @@ export function createDefaultMetaRecords(): MetaRecords {
     saveVersion: ACTIVE_BALANCE.saveVersion,
     muted: false,
     aiSpeed: 'NORMAL',
+    confirmActions: true,
     clears: {},
     bestRounds: {},
     totalGamesPlayed: 0,

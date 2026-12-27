@@ -1,3 +1,4 @@
+import { ACTIVE_BALANCE, type BalanceConfig } from './balanceConfig';
 import type {
   CharId,
   ConsumableDef,
@@ -11,6 +12,82 @@ import type {
   SkillId,
   VictoryRoute,
 } from './types';
+
+function pctGainLabel(mult: number): string {
+  const diff = Math.round((mult - 1) * 100);
+  if (diff > 0) return `+${diff}%`;
+  if (diff < 0) return `${diff}%`;
+  return '±0%';
+}
+
+export function buildCharMeta(balance: BalanceConfig): Record<CharId, CharacterMeta> {
+  const v = balance.chars.VARGAS;
+  const l = balance.chars.LILIA;
+  const g = balance.chars.GARDE;
+  const c = balance.chars.CELESTIA;
+  return {
+    VARGAS: {
+      id: 'VARGAS',
+      name: 'ヴァルガス',
+      title: '歴戦の紅騎士',
+      color: '#f43f5e',
+      shortGlyph: 'V',
+      passiveName: '戦利品の威光',
+      passiveDesc: `戦闘勝利G${pctGainLabel(v.winGoldMult)}。勝利後、次回の解読+1ptまたは都市系-${balance.vargasWorkBoostGoldDiscount}G。`,
+      weaknessName: '不退転',
+      weaknessDesc: `戦闘逃走に${balance.vargasFleeGoldCost}G消費＋${Math.round(balance.vargasFleeHitChance * 100)}%で敵追撃を受ける。`,
+      ultName: '一騎当千',
+      ultDesc: 'HP35%回復＋再移動2＋このターンの戦闘ATK+12・初期SHD+15で強襲。',
+      signatureSkillId: 'CHAR_VARGAS_CLEAVE',
+      recommendedRoute: 'CONQUEST',
+    },
+    LILIA: {
+      id: 'LILIA',
+      name: 'リリア',
+      title: '星見の魔導師',
+      color: '#38bdf8',
+      shortGlyph: 'L',
+      passiveName: '星見の千里眼',
+      passiveDesc: '通常AIの確定移動先を先読み＋次章時代テーマを2択に絞る。',
+      weaknessName: '華奢な体躯',
+      weaknessDesc: `最大HPが低め（初期${l.hp} / 成長+${l.hpGain}）。`,
+      ultName: '真理の跳躍',
+      ultDesc: '解放済み任意マスへ転移し、解読+4pt（到達済み図書館なら即完了可）。',
+      signatureSkillId: 'CHAR_LILIA_PULSE',
+      recommendedRoute: 'RESEARCH',
+    },
+    GARDE: {
+      id: 'GARDE',
+      name: 'ガルド',
+      title: '黄金の大商会主',
+      color: '#f59e0b',
+      shortGlyph: 'G',
+      passiveName: '黄金の融通',
+      passiveDesc: `都市通過/滞在で+${g.cityPassGold}G（1T上限${g.cityPassGold}G）・全資金消費-${Math.round(g.discountRate * 100)}%。`,
+      weaknessName: '傭兵頼み',
+      weaknessDesc: `基礎攻撃の伸びが控えめ（成長+${g.atkGain}）。`,
+      ultName: '大資本投下',
+      ultDesc: '+35G獲得＋距離2以内の都市1つをロック無視・無料で自Lv.2(ロック付)化。',
+      signatureSkillId: 'CHAR_GARDE_BRIBE',
+      recommendedRoute: 'DIPLOMACY',
+    },
+    CELESTIA: {
+      id: 'CELESTIA',
+      name: 'セレスティア',
+      title: '蒼穹の巡礼者',
+      color: '#a78bfa',
+      shortGlyph: 'C',
+      passiveName: '追い風の加護',
+      passiveDesc: `基本移動力${c.move}、森コスト無視、敗北時の移動ペナルティ免除。`,
+      weaknessName: '清貧の戒律',
+      weaknessDesc: `戦闘勝利Gが${pctGainLabel(c.winGoldMult)}。`,
+      ultName: '神速の巡礼',
+      ultDesc: `大聖堂へ転移し、聖印<${balance.ritualSealsRequired}なら+1獲得、到達済みなら即座に儀式詠唱完了。`,
+      signatureSkillId: 'CHAR_CELESTIA_GALE',
+      recommendedRoute: 'RITUAL',
+    },
+  };
+}
 
 export interface CharacterMeta {
   id: CharId;
@@ -28,68 +105,7 @@ export interface CharacterMeta {
   recommendedRoute: VictoryRoute;
 }
 
-export const CHAR_META: Record<CharId, CharacterMeta> = {
-  VARGAS: {
-    id: 'VARGAS',
-    name: 'ヴァルガス',
-    title: '歴戦の紅騎士',
-    color: '#f43f5e',
-    shortGlyph: 'V',
-    passiveName: '戦利品の威光',
-    passiveDesc: '戦闘勝利G+20%。勝利後、次回の解読+1ptまたは都市投資-15G。',
-    weaknessName: '不退転',
-    weaknessDesc: '戦闘逃走に10G消費＋35%で敵追撃を受ける。',
-    ultName: '一騎当千',
-    ultDesc: 'HP35%回復＋このターンの戦闘ATK+12・初期SHD+15で強襲。',
-    signatureSkillId: 'CHAR_VARGAS_CLEAVE',
-    recommendedRoute: 'CONQUEST',
-  },
-  LILIA: {
-    id: 'LILIA',
-    name: 'リリア',
-    title: '星見の魔導師',
-    color: '#38bdf8',
-    shortGlyph: 'L',
-    passiveName: '星見の千里眼',
-    passiveDesc: '通常AIの確定移動先を先読み＋次章時代テーマを2択に絞る。',
-    weaknessName: '華奢な体躯',
-    weaknessDesc: '最大HPが低め（初期32 / 成長+6）。',
-    ultName: '真理の跳躍',
-    ultDesc: '解放済み任意マスへ転移し、解読+4pt（到達済み図書館なら即完了可）。',
-    signatureSkillId: 'CHAR_LILIA_PULSE',
-    recommendedRoute: 'RESEARCH',
-  },
-  GARDE: {
-    id: 'GARDE',
-    name: 'ガルド',
-    title: '黄金の大商会主',
-    color: '#f59e0b',
-    shortGlyph: 'G',
-    passiveName: '黄金の融通',
-    passiveDesc: '都市通過/滞在で+8G（1T上限8G）・全資金消費-12%。',
-    weaknessName: '傭兵頼み',
-    weaknessDesc: '基礎攻撃の伸びが控えめ（成長+2）。',
-    ultName: '大資本投下',
-    ultDesc: '+35G獲得＋距離2以内の都市1つをロック無視・無料で自Lv.2(ロック付)化。',
-    signatureSkillId: 'CHAR_GARDE_BRIBE',
-    recommendedRoute: 'DIPLOMACY',
-  },
-  CELESTIA: {
-    id: 'CELESTIA',
-    name: 'セレスティア',
-    title: '蒼穹の巡礼者',
-    color: '#a78bfa',
-    shortGlyph: 'C',
-    passiveName: '追い風の加護',
-    passiveDesc: '基本移動力3、森コスト無視、敗北時の移動ペナルティ免除。',
-    weaknessName: '清貧の戒律',
-    weaknessDesc: '戦闘・都市の獲得Gが-10%。',
-    ultName: '神速の巡礼',
-    ultDesc: '大聖堂へ転移し、聖印<3なら+1獲得、>=3なら即座に儀式詠唱完了。',
-    signatureSkillId: 'CHAR_CELESTIA_GALE',
-    recommendedRoute: 'RITUAL',
-  },
-};
+export const CHAR_META: Record<CharId, CharacterMeta> = buildCharMeta(ACTIVE_BALANCE);
 
 export const CHAR_ORDER: readonly CharId[] = ['VARGAS', 'LILIA', 'GARDE', 'CELESTIA'];
 
@@ -224,7 +240,7 @@ export const SKILL_POOL: Record<SkillId, SkillDef> = {
     id: 'SK_MERC_CAPTAIN',
     name: '兵站掌握',
     kind: 'PASSIVE',
-    description: '全ゴールド消費が-10%（他割引と加算、上限30%）。',
+    description: '全ゴールド消費が-10%（他割引と加算、上限45%）。',
     maxCooldown: 0,
     oncePerCombat: false,
     tag: 'ECON',
@@ -580,99 +596,113 @@ export const CH3_CONTRACT_IDS: readonly ContractId[] = [
   'C3_GAMBLER_CROWN',
 ];
 
+export function buildTileMeta(
+  balance: BalanceConfig
+): Record<
+  import('./types').TileKind,
+  { label: string; shortLabel: string; color: string; bg: string; desc: string }
+> {
+  const debuffPct = Math.round(balance.outpostDebuffRate * 100);
+  const lowMin = balance.huntingLow[0].gold;
+  const lowMax = balance.huntingLow[2].gold;
+  const midMin = balance.huntingMid[0].gold;
+  const midMax = balance.huntingMid[2].gold;
+  return {
+    DEMON_CASTLE: {
+      label: '魔王城',
+      shortLabel: '魔王城',
+      color: '#fb7185',
+      bg: '#3f1520',
+      desc: `第3章解放。魔王を撃破すると「武力制覇」で即時勝利。前哨制圧ごとに弱体化(-${debuffPct}%)。`,
+    },
+    GRAND_CATHEDRAL: {
+      label: '大聖堂',
+      shortLabel: '大聖堂',
+      color: '#c4b5fd',
+      bg: '#2b1e42',
+      desc: `第3章解放。聖印${balance.ritualSealsRequired}つを集めて詠唱→次ターン完遂で「星霊儀式」勝利。`,
+    },
+    OUTPOST: {
+      label: '前哨砦',
+      shortLabel: '前哨',
+      color: '#f43f5e',
+      bg: '#341a24',
+      desc: `中ボス拠点。撃破で+2pt・${balance.outpostGold}G・確定ドロップ＆魔王のHP/ATKを-${debuffPct}%弱体化。`,
+    },
+    RUINS: {
+      label: '遺跡',
+      shortLabel: '遺跡',
+      color: '#94a3b8',
+      bg: '#1e293b',
+      desc: `探索で+${balance.ruinsGold}G＆解読+${balance.ruinsResearchPoints}pt。第2章開始時にいずれか1箇所が「幻の祭壇」に変化。`,
+    },
+    PHANTOM_ALTAR: {
+      label: '幻の祭壇',
+      shortLabel: '幻祭壇',
+      color: '#e879f9',
+      bg: '#351c3d',
+      desc: `第2章に出現した特別な祭壇。守護精霊戦または割安奉納(-${balance.phantomAltarDiscount}G優遇)で聖印を獲得。`,
+    },
+    CITY: {
+      label: '自由都市',
+      shortLabel: '都市',
+      color: '#f59e0b',
+      bg: '#332817',
+      desc: `投資Lv.1(${balance.cityLv1Cost}G)→強化Lv.2(${balance.cityLv2Cost}G)→盟約ロック(${balance.cityLockCost}G)。${balance.diplomacyTargetCities}都市をLv.2で手番開始まで維持すると勝利。`,
+    },
+    LIBRARY: {
+      label: '図書館',
+      shortLabel: '図書館',
+      color: '#38bdf8',
+      bg: '#162b3d',
+      desc: `禁書解読でpt獲得（章ごとに${balance.libraryPointsByChapter.join('/')}pt）。連用-${balance.libraryRepeatPenalty}pt。${balance.researchTargetPoints}pt到達後の完了宣言で勝利。`,
+    },
+    HUNTING_MID: {
+      label: '中級狩場',
+      shortLabel: '中獣',
+      color: '#fb923c',
+      bg: '#2f2018',
+      desc: `中級魔獣と戦闘。勝利で+1pt・${midMin}〜${midMax}G・装備/消耗品ドロップ。`,
+    },
+    HUNTING_LOW: {
+      label: '初級狩場',
+      shortLabel: '低獣',
+      color: '#34d399',
+      bg: '#182b27',
+      desc: `初級魔獣と戦闘。勝利で+1pt・${lowMin}〜${lowMax}G・消耗品ドロップ。`,
+    },
+    ALTAR: {
+      label: '祭壇',
+      shortLabel: '祭壇',
+      color: '#a78bfa',
+      bg: '#241e38',
+      desc: `守護精霊戦または${balance.altarPayGold}G奉納で聖印を取得（各祭壇1回ずつ、+1pt）。`,
+    },
+    MARKET: {
+      label: '市場',
+      shortLabel: '市場',
+      color: '#fbbf24',
+      bg: '#2d2619',
+      desc: `取引(+${balance.marketGold}G＆HP${Math.round(balance.marketHealRatio * 100)}%回復)、または装備・消耗品の購入が可能。`,
+    },
+    FOREST: {
+      label: '深森',
+      shortLabel: '森',
+      color: '#4ade80',
+      bg: '#15291e',
+      desc: '移動コスト2（セレスティア等は1）。平穏な休憩地。',
+    },
+    SPAWN: {
+      label: '拠点',
+      shortLabel: '拠点',
+      color: '#94a3b8',
+      bg: '#1d2735',
+      desc: '各キャラクターの初期出発拠点・敗北時撤退先。',
+    },
+  };
+}
+
 export const TILE_META: Record<
   import('./types').TileKind,
   { label: string; shortLabel: string; color: string; bg: string; desc: string }
-> = {
-  DEMON_CASTLE: {
-    label: '魔王城',
-    shortLabel: '魔王城',
-    color: '#fb7185',
-    bg: '#3f1520',
-    desc: '第3章解放。魔王を撃破すると「武力制覇」で即時勝利。前哨制圧ごとに弱体化(-15%)。',
-  },
-  GRAND_CATHEDRAL: {
-    label: '大聖堂',
-    shortLabel: '大聖堂',
-    color: '#c4b5fd',
-    bg: '#2b1e42',
-    desc: '第3章解放。聖印3つを集めて詠唱→次ターン完遂で「星霊儀式」勝利。',
-  },
-  OUTPOST: {
-    label: '前哨砦',
-    shortLabel: '前哨',
-    color: '#f43f5e',
-    bg: '#341a24',
-    desc: '中ボス拠点。撃破で+2pt・70G・確定ドロップ＆魔王のHP/ATKを15%弱体化。',
-  },
-  RUINS: {
-    label: '遺跡',
-    shortLabel: '遺跡',
-    color: '#94a3b8',
-    bg: '#1e293b',
-    desc: '探索で+20G＆解読+1pt。第2章開始時にいずれか1箇所が「幻の祭壇」に変化。',
-  },
-  PHANTOM_ALTAR: {
-    label: '幻の祭壇',
-    shortLabel: '幻祭壇',
-    color: '#e879f9',
-    bg: '#351c3d',
-    desc: '第2章に出現した特別な祭壇。守護精霊戦または割安奉納で聖印を獲得。',
-  },
-  CITY: {
-    label: '自由都市',
-    shortLabel: '都市',
-    color: '#f59e0b',
-    bg: '#332817',
-    desc: '投資Lv.1→強化Lv.2→盟約ロック。4都市をLv.2で手番開始まで維持すると勝利。',
-  },
-  LIBRARY: {
-    label: '図書館',
-    shortLabel: '図書館',
-    color: '#38bdf8',
-    bg: '#162b3d',
-    desc: '禁書解読でpt獲得（章ごとに1/2/3pt）。連用-1pt。20pt到達後の完了宣言で勝利。',
-  },
-  HUNTING_MID: {
-    label: '中級狩場',
-    shortLabel: '中獣',
-    color: '#fb923c',
-    bg: '#2f2018',
-    desc: '中級魔獣と戦闘。勝利で+1pt・45〜60G・装備/消耗品ドロップ。',
-  },
-  HUNTING_LOW: {
-    label: '初級狩場',
-    shortLabel: '低獣',
-    color: '#34d399',
-    bg: '#182b27',
-    desc: '初級魔獣と戦闘。勝利で+1pt・25〜30G・消耗品ドロップ。',
-  },
-  ALTAR: {
-    label: '祭壇',
-    shortLabel: '祭壇',
-    color: '#a78bfa',
-    bg: '#241e38',
-    desc: '守護精霊戦または75G奉納で聖印を取得（各祭壇1回ずつ、+1pt）。',
-  },
-  MARKET: {
-    label: '市場',
-    shortLabel: '市場',
-    color: '#fbbf24',
-    bg: '#2d2619',
-    desc: '取引(+15G＆HP回復)、または装備・消耗品の購入が可能。',
-  },
-  FOREST: {
-    label: '深森',
-    shortLabel: '森',
-    color: '#4ade80',
-    bg: '#15291e',
-    desc: '移動コスト2（セレスティア等は1）。平穏な休憩地。',
-  },
-  SPAWN: {
-    label: '拠点',
-    shortLabel: '拠点',
-    color: '#94a3b8',
-    bg: '#1d2735',
-    desc: '各キャラクターの初期出発拠点・敗北時撤退先。',
-  },
-};
+> = buildTileMeta(ACTIVE_BALANCE);

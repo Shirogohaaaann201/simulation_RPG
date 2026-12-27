@@ -41,23 +41,27 @@ export const ContractDraftModal: React.FC<ContractDraftModalProps> = ({
         )}
 
         <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 12 }}>
-          ルールを曲げる大きな方針を1つ契約します（通常レベルアップとは別枠の強化）。
+          ルールを曲げる大きな方針を1つ契約します（通常Lvアップとは別枠・確認画面で決定）。
         </p>
 
         <div className="choice-grid">
           {player.contractDraftChoices.map((cid) => {
             const def = CONTRACTS[cid];
-            const routeLabel = def.routeHint === 'ALL' ? '汎用' : ROUTE_META[def.routeHint].shortName;
+            const routeLabel = def.routeHint === 'ALL' ? '汎用' : `${ROUTE_META[def.routeHint].shortName}向け`;
+            const routeColor = def.routeHint === 'ALL' ? '#6ee7b7' : ROUTE_META[def.routeHint].color;
             return (
               <button
                 key={cid}
                 type="button"
                 className="choice-card contract-card"
+                style={{ borderColor: `${routeColor}88` }}
                 onClick={() => onChoose(cid)}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
                   <span className="tag tag-buff">契約</span>
-                  <span className="tag">{routeLabel}向け</span>
+                  <span className="tag" style={{ borderColor: routeColor, color: routeColor }}>
+                    {routeLabel}
+                  </span>
                 </div>
                 <strong style={{ fontSize: 15, color: '#fef3c7' }}>{def.name}</strong>
                 <div style={{ fontSize: 11.5, color: '#6ee7b7', lineHeight: 1.4 }}>

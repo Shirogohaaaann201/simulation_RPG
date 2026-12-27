@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getNextAiCommand } from '../ai';
+import { ACTIVE_BALANCE } from '../balanceConfig';
+import { CHAR_META, TILE_META } from '../contentPools';
 import { applyCommand, createInitialState } from '../engine';
+import { getTileDisplayName } from '../hex';
 import { decideJudgeWinner } from '../progress';
 
 describe('Multi-Victory Strategy RPG Core Engine', () => {
@@ -114,5 +117,28 @@ describe('Multi-Victory Strategy RPG Core Engine', () => {
         expect(rx.test(content), `${file} matched forbidden pattern ${rx}`).toBe(false);
       }
     }
+  });
+
+  it('keeps CHAR_META and TILE_META descriptions synchronized with ACTIVE_BALANCE', () => {
+    expect(TILE_META.LIBRARY.desc).toContain(`${ACTIVE_BALANCE.researchTargetPoints}pt`);
+    expect(TILE_META.OUTPOST.desc).toContain(`${ACTIVE_BALANCE.outpostGold}G`);
+    expect(TILE_META.OUTPOST.desc).toContain(`-${Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%`);
+    expect(TILE_META.ALTAR.desc).toContain(`${ACTIVE_BALANCE.altarPayGold}G`);
+    expect(TILE_META.MARKET.desc).toContain(`+${ACTIVE_BALANCE.marketGold}G`);
+    expect(TILE_META.CITY.desc).toContain(`${ACTIVE_BALANCE.cityLv1Cost}G`);
+
+    expect(CHAR_META.GARDE.passiveDesc).toContain(`+${ACTIVE_BALANCE.chars.GARDE.cityPassGold}G`);
+    expect(CHAR_META.GARDE.passiveDesc).toContain(`-${Math.round(ACTIVE_BALANCE.chars.GARDE.discountRate * 100)}%`);
+    expect(CHAR_META.VARGAS.passiveDesc).toContain(`+${Math.round((ACTIVE_BALANCE.chars.VARGAS.winGoldMult - 1) * 100)}%`);
+    expect(CHAR_META.CELESTIA.weaknessDesc).toContain(`${Math.round((ACTIVE_BALANCE.chars.CELESTIA.winGoldMult - 1) * 100)}%`);
+  });
+
+  it('assigns readable unique names to all 6 cities', () => {
+    const s = createInitialState({ seed: 123, maxRounds: 18, humanCharId: 'VARGAS' });
+    const cities = Object.values(s.tiles).filter((t) => t.kind === 'CITY');
+    expect(cities.length).toBe(6);
+    const names = new Set(cities.map((c) => getTileDisplayName(c)));
+    expect(names.size).toBe(6);
+    expect([...names].every((n) => !n.startsWith('自由都市'))).toBe(true);
   });
 });

@@ -26,6 +26,7 @@ import {
 import {
   computeReachable,
   getNeighbors,
+  getTileDisplayName,
   hasForestFreeForPlayer,
   hexDistanceKeys,
   isTileSealed,
@@ -747,7 +748,9 @@ function finishCombatOutcome(
     }
     const mult = getGoldWinMult(player, balance, state, true);
     const goldGain = Math.round(goldRewardBase * mult) + bonusGoldEarned;
+    const prevG = player.gold;
     player.gold += goldGain;
+    const gTrail = `所持${prevG}→${player.gold}G`;
 
     if (player.charId === 'VARGAS') {
       player.vargasWorkBoost = true;
@@ -760,7 +763,7 @@ function finishCombatOutcome(
       addLog(
         state,
         player.id,
-        `${player.name}が魔王ゼノヴァを討伐した！（+${goldGain}G）`,
+        `${player.name}が魔王ゼノヴァを討伐！（+${goldGain}G / ${gTrail}）`,
         'COMBAT'
       );
       declareWinner(state, player, 'CONQUEST', true, '魔王ゼノヴァ討伐', events);
@@ -772,18 +775,17 @@ function finishCombatOutcome(
       addLog(
         state,
         player.id,
-        `${player.name}が前哨砦を制圧！（+2pt / +${goldGain}G${lootNote ? ` / ${lootNote}` : ''}）魔王がさらに弱体化！`,
+        `${player.name}が${getTileDisplayName(tile)}を制圧！（+2pt / +${goldGain}G / ${gTrail}${lootNote ? ` / ${lootNote}` : ''}）魔王がさらに-${Math.round(balance.outpostDebuffRate * 100)}%弱体化！`,
         'COMBAT'
       );
     } else if (sourceKind === 'ALTAR_GUARD' && tile) {
-      grantSealFromAltar(state, player, tile, balance, events, '守護精霊撃破');
-      player.gold += 0;
+      grantSealFromAltar(state, player, tile, balance, events, `守護精霊撃破 / +${goldGain}G`);
     } else {
       addMilestones(state, player, 1, balance, events);
       addLog(
         state,
         player.id,
-        `${player.name}が${TILE_META[tile?.kind ?? 'HUNTING_LOW'].label}の戦闘に勝利（+1pt / +${goldGain}G${lootNote ? ` / ${lootNote}` : ''}）`,
+        `${player.name}が${TILE_META[tile?.kind ?? 'HUNTING_LOW'].label}の戦闘に勝利（+1pt / +${goldGain}G / ${gTrail}${lootNote ? ` / ${lootNote}` : ''}）`,
         'COMBAT'
       );
     }
@@ -1061,10 +1063,11 @@ export function applyCommand(
     if (node.passesCity && !player.cityPassGoldEarnedThisTurn && balance.chars[player.charId].cityPassGold > 0) {
       let gain = balance.chars[player.charId].cityPassGold;
       if (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE') gain += 10;
+      const prevG = player.gold;
       player.gold += gain;
       player.cityPassGoldEarnedThisTurn = true;
       events.push({ kind: 'COIN', message: `+${gain}G` });
-      addLog(state, player.id, `${player.name}の黄金の融通：都市経由で+${gain}G！`, 'MOVE');
+      addLog(state, player.id, `${player.name}の黄金の融通：都市経由で+${gain}G（所持${prevG}→${player.gold}G）`, 'MOVE');
     }
 
     refreshAllProgress(state, balance);
@@ -1371,9 +1374,10 @@ export function applyCommand(
     player.hp = Math.min(player.maxHp, player.hp + heal);
     let goldGain = player.contracts.includes('C3_IRON_MONOPOLY') ? 0 : balance.restGold;
     if (goldGain > 0 && state.activeEraTheme === 'CH2_GOLDEN_VOYAGE') goldGain += 5;
+    const prevG = player.gold;
     player.gold += goldGain;
     player.hasActedThisTurn = true;
-    addLog(state, player.id, `${player.name}が休息（HP+${heal} / +${goldGain}G）。`, 'ACTION');
+    addLog(state, player.id, `${player.name}が休息（HP+${heal} / +${goldGain}G / 所持${prevG}→${player.gold}G）。`, 'ACTION');
     events.push({ kind: 'COIN', message: `HP+${heal} / +${goldGain}G` });
     return { nextState: state, events, ok: true };
   }
@@ -1443,8 +1447,15 @@ export function applyCommand(
       if (player.gold < info.cost) {
         return { nextState: inputState, events, ok: false, error: `ゴールドが不足しています（必要: ${info.cost}G）。` };
       }
+      const prevG = player.gold;
+      const hadBoost = player.vargasWorkBoost;
+      const prevDip = player.progress.DIPLOMACY;
       player.gold -= info.cost;
       player.vargasWorkBoost = false;
+      const tileLabel = getTileDisplayName(currentTile);
+      const boostTag = hadBoost ? `(工作-${balance.vargasWorkBoostGoldDiscount}G)` : '';
+      let prevOwnerRef: PlayerState | null = null;
+      let prevOwnerDip = 0;
 
       if (cmd.action === 'CITY_INVEST_LV1') {
         currentTile.cityOwnerId = player.id;
@@ -1456,20 +1467,41 @@ export function applyCommand(
         currentTile.cityLocked = true;
       } else if (cmd.action === 'CITY_BUYOUT') {
         const prevOwner = currentTile.cityOwnerId;
+        prevOwnerRef = prevOwner !== null ? state.players[prevOwner] ?? null : null;
+        prevOwnerDip = prevOwnerRef?.progress.DIPLOMACY ?? 0;
         currentTile.cityOwnerId = player.id;
         currentTile.cityLevel = 1;
         currentTile.cityLocked = false;
-        const prevName = prevOwner !== null ? state.players[prevOwner]?.name : '';
-        addLog(state, player.id, `${player.name}が${prevName}の都市を買収！（-${info.cost}G / 自Lv.1化）`, 'ACTION');
-      }
-      if (cmd.action !== 'CITY_BUYOUT') {
-        addLog(state, player.id, `${player.name}が${info.label}を実行（-${info.cost}G）`, 'ACTION');
       }
       if (player.skills.includes('SK_SCHOLAR_INVEST')) {
         player.researchPoints += 1;
       }
       addMilestones(state, player, 1, balance, events);
       player.hasActedThisTurn = true;
+      refreshAllProgress(state, balance);
+      const nextDip = player.progress.DIPLOMACY;
+      if (cmd.action === 'CITY_BUYOUT' && prevOwnerRef) {
+        addLog(
+          state,
+          player.id,
+          `${player.name}が${prevOwnerRef.name}の${tileLabel}を買収！（-${info.cost}G${boostTag}・所持${prevG}→${player.gold}G / 連邦 ${prevDip}→${nextDip}%・${prevOwnerRef.name} ${prevOwnerDip}→${prevOwnerRef.progress.DIPLOMACY}%）`,
+          'ACTION'
+        );
+      } else if (cmd.action === 'CITY_LOCK') {
+        addLog(
+          state,
+          player.id,
+          `${player.name}が${tileLabel}に盟約ロック（-${info.cost}G${boostTag}・所持${prevG}→${player.gold}G / 連邦％は不変${nextDip}%）`,
+          'ACTION'
+        );
+      } else {
+        addLog(
+          state,
+          player.id,
+          `${player.name}が${tileLabel}で${info.label}（-${info.cost}G${boostTag}・所持${prevG}→${player.gold}G / 連邦 ${prevDip}→${nextDip}%）`,
+          'ACTION'
+        );
+      }
       events.push({ kind: 'FACILITY', message: info.label });
       checkAndLogReach(state, balance, events);
       maybeEnterLevelDraftOrStay(state, player);

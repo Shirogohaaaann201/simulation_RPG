@@ -85,7 +85,7 @@ export interface BalanceConfig {
 }
 
 export const BALANCE_CONFIG_V13: BalanceConfig = {
-  label: 'v1.3-tuned',
+  label: 'v1.4',
   saveVersion: 1,
   hexRadius: 3,
   maxLevel: 9,
@@ -122,13 +122,13 @@ export const BALANCE_CONFIG_V13: BalanceConfig = {
     GARDE: {
       hp: 36,
       atk: 8,
-      gold: 80,
+      gold: 60,
       move: 2,
       hpGain: 7,
       atkGain: 2,
       winGoldMult: 1.0,
       discountRate: 0.2,
-      cityPassGold: 14,
+      cityPassGold: 10,
       forestFree: false,
       ignoreLoseMovePenalty: false,
     },
@@ -173,8 +173,8 @@ export const BALANCE_CONFIG_V13: BalanceConfig = {
   cityLv1Cost: 16,
   cityLv2Cost: 22,
   cityBuyoutLv1: 34,
-  cityBuyoutLv2: 52,
-  cityLockCost: 12,
+  cityBuyoutLv2: 66,
+  cityLockCost: 10,
   ritualSealsRequired: 3,
   ritualChantCost: 20,
   phantomAltarDiscount: 15,

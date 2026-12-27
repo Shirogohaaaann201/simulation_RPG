@@ -177,3 +177,39 @@ export function hasForestFreeForPlayer(
   if (armorId === 'ARM_WIND_CLOAK') return true;
   return false;
 }
+
+export const CITY_NAMES_BY_KEY: Record<string, string> = {
+  '2,0': '東港市',
+  '2,-2': '北東市',
+  '0,-2': '北都',
+  '-2,0': '西関市',
+  '-2,2': '南西市',
+  '0,2': '南都',
+};
+
+const KIND_BASE_LABELS: Record<TileState['kind'], string> = {
+  DEMON_CASTLE: '魔王城',
+  GRAND_CATHEDRAL: '大聖堂',
+  OUTPOST: '前哨砦',
+  RUINS: '遺跡',
+  PHANTOM_ALTAR: '幻の祭壇',
+  CITY: '自由都市',
+  LIBRARY: '図書館',
+  HUNTING_MID: '中級狩場',
+  HUNTING_LOW: '初級狩場',
+  ALTAR: '祭壇',
+  MARKET: '市場',
+  FOREST: '深森',
+  SPAWN: '拠点',
+};
+
+export function getTileShortName(tile: TileState): string {
+  if (tile.kind === 'CITY' && CITY_NAMES_BY_KEY[tile.key]) {
+    return CITY_NAMES_BY_KEY[tile.key];
+  }
+  return KIND_BASE_LABELS[tile.kind];
+}
+
+export function getTileDisplayName(tile: TileState): string {
+  return `${getTileShortName(tile)}(${tile.q},${tile.r})`;
+}

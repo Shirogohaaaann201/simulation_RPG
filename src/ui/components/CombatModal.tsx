@@ -12,32 +12,95 @@ interface CombatModalProps {
 const StatusBadges: React.FC<{ statuses: StatusEffects }> = ({ statuses }) => {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minHeight: 18 }}>
-      {statuses.poison > 0 && <span className="tag tag-poison">毒:{statuses.poison}</span>}
-      {statuses.vulnerable > 0 && <span className="tag tag-vuln">脆弱({statuses.vulnerable}T)</span>}
-      {statuses.weakened > 0 && <span className="tag tag-weak">脱力({statuses.weakened}T)</span>}
+      {statuses.poison > 0 && (
+        <span className="tag tag-poison">毒:{statuses.poison} (SHD無視)</span>
+      )}
+      {statuses.vulnerable > 0 && (
+        <span className="tag tag-vuln">脆弱:{statuses.vulnerable}T (被ダメ1.5x)</span>
+      )}
+      {statuses.weakened > 0 && (
+        <span className="tag tag-weak">脱力:{statuses.weakened}T (与ダメ0.7x)</span>
+      )}
     </div>
   );
 };
+
+function calcPreviewDmg(
+  base: number,
+  attackerWeakened: boolean,
+  defenderVulnerable: boolean,
+  defenderShield: number,
+  ignoreShield = false
+): number {
+  let mult = 1;
+  if (attackerWeakened) mult *= ACTIVE_BALANCE.weakenedMult;
+  if (defenderVulnerable) mult *= ACTIVE_BALANCE.vulnerableMult;
+  const scaled = Math.floor(base * mult);
+  const shd = ignoreShield ? 0 : defenderShield;
+  return Math.max(0, scaled - shd);
+}
 
 export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onAction }) => {
   const [subMode, setSubMode] = useState<'MAIN' | 'SKILL' | 'ITEM'>('MAIN');
   const enemy = combat.enemy;
   const intent = enemy.intents[Math.min(combat.turn - 1, enemy.intents.length - 1)];
-  const estEnemyDmg = Math.round(intent.baseDamage * (1 + enemy.chargeBonus));
+
+  const rawPlayerAtk = combat.playerAtk * (1 + combat.playerChargeBonus);
+  const estPlayerDmg = calcPreviewDmg(
+    rawPlayerAtk,
+    combat.playerStatuses.weakened > 0,
+    enemy.statuses.vulnerable > 0,
+    enemy.shield,
+    false
+  );
+
+  const rawEnemyDmg = intent.baseDamage * (1 + enemy.chargeBonus);
+  const effectivePlayerShd = intent.breaksShield ? 0 : combat.playerShield;
+  const estEnemyDmgAfterShd = calcPreviewDmg(
+    rawEnemyDmg,
+    enemy.statuses.weakened > 0,
+    combat.playerStatuses.vulnerable > 0,
+    effectivePlayerShd,
+    false
+  );
+  const estEnemyDmgRaw = calcPreviewDmg(
+    rawEnemyDmg,
+    enemy.statuses.weakened > 0,
+    combat.playerStatuses.vulnerable > 0,
+    0,
+    true
+  );
 
   const readySkills = combat.playerSkills.filter((s) => s.cooldown === 0 && !(s.oncePerCombat && s.used));
   const combatItems = player.consumables
     .map((id, idx) => ({ id, idx, def: CONSUMABLE_POOL[id] }))
     .filter((x) => x.def.usableInCombat);
 
+  const defendGain = Math.floor(combat.playerAtk * ACTIVE_BALANCE.defendShieldRatio);
+  const estEnemyAfterDefend = intent.breaksShield
+    ? estEnemyDmgRaw
+    : calcPreviewDmg(
+        rawEnemyDmg,
+        enemy.statuses.weakened > 0,
+        combat.playerStatuses.vulnerable > 0,
+        combat.playerShield + defendGain,
+        false
+      );
+
   return (
     <div className="modal-backdrop">
       <div className="modal-box" style={{ borderColor: '#f43f5e' }}>
-        <div className="modal-header">
+        <div className="modal-header" style={{ marginBottom: 8 }}>
           <h2>⚔ 3手ミニ戦術バトル — 第 {combat.turn} / {combat.maxTurns} 手</h2>
           <span className="tag" style={{ borderColor: '#fbbf24', color: '#fde68a' }}>
             報酬 {enemy.goldReward}G
           </span>
+        </div>
+
+        <div className="combat-rules-strip">
+          <span><strong>勝利：</strong>3手以内に敵HP 0</span>
+          <span><strong>引分：</strong>3手終了で押し返し（損失なし）</span>
+          <span><strong>敗北：</strong>HP 0で撤退（G-{Math.round(ACTIVE_BALANCE.loseGoldRatio * 100)}%、進捗/Lv維持）</span>
         </div>
 
         <div className="intent-box">
@@ -45,9 +108,14 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
             <strong style={{ color: '#fda4af' }}>敵の次手予告：</strong>
             {intent.label}
           </span>
-          <span style={{ fontWeight: 700, color: '#fecdd3' }}>
-            基礎 {estEnemyDmg}ダメ
-            {intent.shieldGain > 0 ? ` / SHD+${intent.shieldGain}` : ''}
+          <span style={{ fontWeight: 700, color: '#fecdd3', textAlign: 'right' }}>
+            想定 {estEnemyDmgAfterShd}ダメ
+            {effectivePlayerShd > 0 && estEnemyDmgRaw !== estEnemyDmgAfterShd && (
+              <span style={{ fontSize: 10.5, color: '#93c5fd', fontWeight: 500 }}>
+                {' '}(元{estEnemyDmgRaw}−SHD{effectivePlayerShd})
+              </span>
+            )}
+            {intent.shieldGain > 0 ? ` / 敵SHD+${intent.shieldGain}` : ''}
             {intent.breaksShield ? ' / 破盾' : ''}
           </span>
         </div>
@@ -57,7 +125,7 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ color: player.color }}>{player.name}</strong>
               <span style={{ fontSize: 11.5 }}>
-                ATK <strong>{Math.round(combat.playerAtk * (1 + combat.playerChargeBonus))}</strong>
+                ATK <strong>{Math.round(rawPlayerAtk)}</strong>
                 {combat.playerShield > 0 && <span style={{ color: '#38bdf8' }}> / SHD {combat.playerShield}</span>}
               </span>
             </div>
@@ -96,11 +164,17 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
             <div style={{ fontSize: 11.5, display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
               <span>HP {enemy.hp} / {enemy.maxHp}</span>
               {enemy.outpostDebuffCount > 0 && (
-                <span style={{ color: '#6ee7b7' }}>前哨弱体×{enemy.outpostDebuffCount}</span>
+                <span style={{ color: '#6ee7b7' }}>
+                  前哨弱体×{enemy.outpostDebuffCount} (-{enemy.outpostDebuffCount * Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%)
+                </span>
               )}
             </div>
             <StatusBadges statuses={enemy.statuses} />
           </div>
+        </div>
+
+        <div className="combat-term-hint">
+          SHD=その手だけ軽減 / 毒=SHD無視固定ダメ / 脆弱=被ダメ{ACTIVE_BALANCE.vulnerableMult}x / 脱力=与ダメ{ACTIVE_BALANCE.weakenedMult}x
         </div>
 
         {subMode === 'MAIN' && (
@@ -112,8 +186,8 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
               onClick={() => onAction({ kind: 'ATTACK' })}
             >
               <div style={{ fontSize: 13.5 }}>1. 攻撃</div>
-              <div style={{ fontSize: 10.5, opacity: 0.85 }}>
-                {Math.round(combat.playerAtk * (1 + combat.playerChargeBonus))} ダメージ
+              <div style={{ fontSize: 10.5, opacity: 0.9 }}>
+                予想 {estPlayerDmg} ダメージ{enemy.shield > 0 ? `(敵SHD${enemy.shield}考慮)` : ''}
               </div>
             </button>
             <button
@@ -123,8 +197,8 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
               onClick={() => onAction({ kind: 'DEFEND' })}
             >
               <div style={{ fontSize: 13.5 }}>2. 防御（溜め）</div>
-              <div style={{ fontSize: 10.5, opacity: 0.85 }}>
-                SHD+{Math.floor(combat.playerAtk * ACTIVE_BALANCE.defendShieldRatio)} / 次手ATK+20%
+              <div style={{ fontSize: 10.5, opacity: 0.9 }}>
+                SHD+{defendGain} / 次手ATK+20%{intent.breaksShield ? '（※破盾に注意）' : ` / 被ダメ→${estEnemyAfterDefend}`}
               </div>
             </button>
             <button
@@ -135,8 +209,8 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
               onClick={() => setSubMode('SKILL')}
             >
               <div style={{ fontSize: 13.5 }}>3. スキル ({readySkills.length})</div>
-              <div style={{ fontSize: 10.5, opacity: 0.85 }}>
-                MP不要・1戦1回/CT管理
+              <div style={{ fontSize: 10.5, opacity: 0.9 }}>
+                {readySkills.length > 0 ? 'MP不要・1戦1回/CT管理' : '使用可能なスキルなし'}
               </div>
             </button>
             <button
@@ -145,8 +219,8 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
               onClick={() => setSubMode('ITEM')}
             >
               <div style={{ fontSize: 13.5 }}>4. 道具・逃走</div>
-              <div style={{ fontSize: 10.5, opacity: 0.85 }}>
-                消耗品({combatItems.length}) / {player.charId === 'VARGAS' ? '撤退(10G+追撃35%)' : '安全離脱'}
+              <div style={{ fontSize: 10.5, opacity: 0.9 }}>
+                消耗品({combatItems.length}) / {player.charId === 'VARGAS' ? `撤退(${ACTIVE_BALANCE.vargasFleeGoldCost}G+追撃35%)` : '安全離脱'}
               </div>
             </button>
           </div>
@@ -183,6 +257,11 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
 
         {subMode === 'ITEM' && (
           <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {combatItems.length === 0 && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 6px' }}>
+                戦闘中に使用できる消耗品を持っていません。
+              </div>
+            )}
             {combatItems.map((it) => (
               <button
                 key={`${it.id}-${it.idx}`}

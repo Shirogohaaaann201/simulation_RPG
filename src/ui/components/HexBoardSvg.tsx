@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { CHAR_META, TILE_META } from '../../engine/contentPools';
-import { axialToPixel, hexPolygonPoints, isTileSealed } from '../../engine/hex';
+import { axialToPixel, getTileShortName, hexPolygonPoints, isTileSealed } from '../../engine/hex';
 import type { GameState, PlayerIntentPreview } from '../../engine/types';
 import { TileIcon } from './Icons';
 
@@ -8,10 +8,11 @@ interface HexBoardSvgProps {
   state: GameState;
   reachableKeys: Set<string>;
   selectedTileKey: string | null;
+  previewMovePath?: string[];
   aiPreviews: Record<number, PlayerIntentPreview>;
   canHumanMove: boolean;
   onSelectTile: (key: string) => void;
-  onMoveTile: (key: string) => void;
+  onRequestMoveTile: (key: string) => void;
 }
 
 const HEX_SIZE = 44;
@@ -20,10 +21,11 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
   state,
   reachableKeys,
   selectedTileKey,
+  previewMovePath,
   aiPreviews,
   canHumanMove,
   onSelectTile,
-  onMoveTile,
+  onRequestMoveTile,
 }) => {
   const human = state.players.find((p) => p.isHuman) ?? null;
 
@@ -59,10 +61,10 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
   }, [state.players]);
 
   const handleTileClick = (key: string) => {
-    if (canHumanMove && reachableKeys.has(key)) {
-      onMoveTile(key);
-    }
     onSelectTile(key);
+    if (canHumanMove && reachableKeys.has(key)) {
+      onRequestMoveTile(key);
+    }
   };
 
   const activePlayer = state.players[state.activePlayerIndex];
@@ -73,9 +75,9 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
         <div className="board-banner" style={{ borderColor: activePlayer.color }}>
           {activePlayer.isHuman ? (
             !activePlayer.hasMovedThisTurn ? (
-              <span>🟢 あなたの手番：緑枠のマスをタップして移動（同マスで待機可）</span>
+              <span>🟢 あなたの手番：緑枠タップで移動確認（移動前でも行動可）</span>
             ) : !activePlayer.hasActedThisTurn ? (
-              <span>⚡ 右パネルのメイン行動を1つ選択してください</span>
+              <span>⚡ メイン行動を1つ選択してください（確認モーダル付）</span>
             ) : (
               <span>✅ 行動完了 — 「ターン終了」を押してください</span>
             )
@@ -103,6 +105,17 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
               <path d="M 0 1 L 10 5 L 0 9 z" fill={p.color} />
             </marker>
           ))}
+          <marker
+            id="arrow-move-preview"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+          </marker>
         </defs>
 
         {/* Base Hex Tiles */}
@@ -116,6 +129,7 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
           const cityOwner = tile.cityOwnerId !== null ? state.players[tile.cityOwnerId] : null;
           const altarDone = human ? tile.altarClaimedBy.includes(human.id) : false;
           const outpostDone = tile.kind === 'OUTPOST' && tile.outpostConqueredBy !== null;
+          const tileLabel = tile.kind === 'CITY' ? getTileShortName(tile) : meta.shortLabel;
 
           let stroke = '#33466b';
           let strokeWidth = 1.6;
@@ -168,11 +182,11 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
                 y={c.y + 12}
                 textAnchor="middle"
                 fill={sealed ? '#94a3b8' : '#e2e8f0'}
-                fontSize="10.5"
+                fontSize={tile.kind === 'CITY' ? '9.8' : '10.5'}
                 fontWeight="700"
                 style={{ pointerEvents: 'none' }}
               >
-                {meta.shortLabel}
+                {tileLabel}
               </text>
 
               {/* Tile status badges */}
@@ -196,11 +210,11 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
                   y={c.y + 25}
                   textAnchor="middle"
                   fill={cityOwner?.color ?? '#fcd34d'}
-                  fontSize="9.5"
+                  fontSize="9.2"
                   fontWeight="800"
                   style={{ pointerEvents: 'none' }}
                 >
-                  Lv.{tile.cityLevel}{tile.cityLocked ? '🔒' : ''}
+                  {cityOwner ? `${CHAR_META[cityOwner.charId].shortGlyph}:` : ''}Lv.{tile.cityLevel}{tile.cityLocked ? '🔒' : ''}
                 </text>
               )}
 
@@ -247,6 +261,24 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
             </g>
           );
         })}
+
+        {/* Preview path line before move confirmation */}
+        {previewMovePath && previewMovePath.length >= 2 && (
+          <polyline
+            points={previewMovePath
+              .map((k) => centers[k])
+              .filter(Boolean)
+              .map((c) => `${c.x},${c.y}`)
+              .join(' ')}
+            fill="none"
+            stroke="#34d399"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            markerEnd="url(#arrow-move-preview)"
+            style={{ pointerEvents: 'none' }}
+          />
+        )}
 
         {/* AI Intent Preview Lines */}
         {Object.entries(aiPreviews).map(([pidStr, intent]) => {

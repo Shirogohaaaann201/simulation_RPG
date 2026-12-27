@@ -20,6 +20,7 @@ import {
   type MetaRecords,
 } from '../platform/storage';
 import { CombatModal } from './components/CombatModal';
+import { ConfirmModal, type ConfirmSpec } from './components/ConfirmModal';
 import { ContractDraftModal } from './components/ContractDraftModal';
 import { HexBoardSvg } from './components/HexBoardSvg';
 import { LevelDraftModal } from './components/LevelDraftModal';
@@ -29,6 +30,7 @@ import { RulesModal } from './components/RulesModal';
 import { SidePanel } from './components/SidePanel';
 import { TitleScreen } from './components/TitleScreen';
 import { TopProgressBar } from './components/TopProgressBar';
+import { buildConfirmForCommand } from './confirmBuilder';
 
 function playEventsSound(events: EngineEvent[], humanWon?: boolean): void {
   for (const ev of events) {
@@ -79,8 +81,12 @@ export const App: React.FC = () => {
   const [savedRun, setSavedRun] = useState<GameState | null>(() => loadCurrentRun());
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [selectedTileKey, setSelectedTileKey] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    spec: ConfirmSpec;
+    previewMovePath?: string[];
+  } | null>(null);
   const [showRecords, setShowRecords] = useState(false);
-  const [showRules, setShowRules] = useState(false);
+  const [rulesTab, setRulesTab] = useState<'RULES' | 'GLOSSARY' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const recordedGameSeedRef = useRef<number | null>(null);
 
@@ -91,7 +97,7 @@ export const App: React.FC = () => {
     }, 2400);
   }, []);
 
-  const handleDispatch = useCallback(
+  const executeCommand = useCallback(
     (cmd: GameCommand) => {
       soundEngine.unlock();
       setGameState((prev) => {
@@ -116,6 +122,35 @@ export const App: React.FC = () => {
       });
     },
     [showToast]
+  );
+
+  const requestHumanCommand = useCallback(
+    (cmd: GameCommand) => {
+      soundEngine.unlock();
+      if (!gameState) return;
+      const humanPlayer = gameState.players.find((p) => p.isHuman);
+      if (!meta.confirmActions || !humanPlayer) {
+        executeCommand(cmd);
+        return;
+      }
+      const built = buildConfirmForCommand(gameState, humanPlayer, cmd);
+      if (!built) {
+        executeCommand(cmd);
+        return;
+      }
+      soundEngine.click();
+      setPendingConfirm({
+        spec: {
+          ...built.spec,
+          onConfirm: () => {
+            setPendingConfirm(null);
+            executeCommand(cmd);
+          },
+        },
+        previewMovePath: built.previewMovePath,
+      });
+    },
+    [gameState, meta.confirmActions, executeCommand]
   );
 
   // Record meta victory matrix once per finished run
@@ -143,7 +178,6 @@ export const App: React.FC = () => {
 
     const timer = window.setTimeout(() => {
       if (meta.aiSpeed === 'INSTANT') {
-        // Run several AI commands at once until it becomes human's turn or game over
         setGameState((prev) => {
           if (!prev || prev.phase === 'GAME_OVER') return prev;
           let cur = prev;
@@ -165,7 +199,6 @@ export const App: React.FC = () => {
             cur = res.nextState;
             allEvents.push(...res.events);
           }
-          // Only play major notifications in instant mode
           const major = allEvents.filter(
             (e) => e.kind === 'REACH' || e.kind === 'CHAPTER_CHANGE' || e.kind === 'VICTORY'
           );
@@ -183,17 +216,18 @@ export const App: React.FC = () => {
         });
       } else {
         const cmd = getNextAiCommand(gameState, ACTIVE_BALANCE);
-        handleDispatch(cmd);
+        executeCommand(cmd);
       }
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [gameState, meta.aiSpeed, handleDispatch]);
+  }, [gameState, meta.aiSpeed, executeCommand]);
 
   const handleStartNew = (charId: CharId, maxRounds: 12 | 18, seed: number) => {
     soundEngine.unlock();
     soundEngine.click();
     recordedGameSeedRef.current = null;
+    setPendingConfirm(null);
     const init = createInitialState({
       seed,
       maxRounds,
@@ -212,6 +246,7 @@ export const App: React.FC = () => {
     const loaded = loadCurrentRun();
     if (loaded) {
       recordedGameSeedRef.current = null;
+      setPendingConfirm(null);
       setGameState(loaded);
       setSelectedTileKey(loaded.players.find((p) => p.isHuman)?.posKey ?? null);
     }
@@ -232,6 +267,16 @@ export const App: React.FC = () => {
       const next = { ...prev, muted: !prev.muted };
       soundEngine.setMuted(next.muted);
       saveMetaRecords(next);
+      return next;
+    });
+  };
+
+  const handleToggleConfirm = () => {
+    soundEngine.click();
+    setMeta((prev) => {
+      const next = { ...prev, confirmActions: !prev.confirmActions };
+      saveMetaRecords(next);
+      showToast(`実行確認モーダル：${next.confirmActions ? 'ON' : 'OFF'}`);
       return next;
     });
   };
@@ -268,10 +313,12 @@ export const App: React.FC = () => {
           onStartNew={handleStartNew}
           onContinue={handleContinue}
           onOpenRecords={() => setShowRecords(true)}
-          onOpenRules={() => setShowRules(true)}
+          onOpenRules={() => setRulesTab('RULES')}
         />
         {showRecords && <RecordsModal meta={meta} onClose={() => setShowRecords(false)} />}
-        {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+        {rulesTab && (
+          <RulesModal initialTab={rulesTab} onClose={() => setRulesTab(null)} />
+        )}
       </>
     );
   }
@@ -282,12 +329,15 @@ export const App: React.FC = () => {
         state={gameState}
         aiSpeed={meta.aiSpeed}
         muted={meta.muted}
+        confirmActions={meta.confirmActions}
         onChangeSpeed={handleChangeSpeed}
         onToggleMute={handleToggleMute}
-        onOpenRules={() => setShowRules(true)}
+        onToggleConfirm={handleToggleConfirm}
+        onOpenRules={(tab) => setRulesTab(tab ?? 'RULES')}
         onOpenRecords={() => setShowRecords(true)}
         onReturnTitle={() => {
           soundEngine.click();
+          setPendingConfirm(null);
           setSavedRun(loadCurrentRun());
           setGameState(null);
         }}
@@ -298,20 +348,22 @@ export const App: React.FC = () => {
           state={gameState}
           reachableKeys={reachableKeys}
           selectedTileKey={selectedTileKey}
+          previewMovePath={pendingConfirm?.previewMovePath}
           aiPreviews={aiPreviews}
           canHumanMove={canHumanMove}
           onSelectTile={(k) => {
             soundEngine.click();
             setSelectedTileKey(k);
           }}
-          onMoveTile={(toKey) => handleDispatch({ type: 'MOVE', toKey })}
+          onRequestMoveTile={(toKey) => requestHumanCommand({ type: 'MOVE', toKey })}
         />
 
         <SidePanel
           state={gameState}
           selectedTileKey={selectedTileKey}
           aiPreviews={aiPreviews}
-          onDispatch={handleDispatch}
+          onDispatch={requestHumanCommand}
+          onOpenGlossary={() => setRulesTab('GLOSSARY')}
         />
       </main>
 
@@ -320,14 +372,14 @@ export const App: React.FC = () => {
         <CombatModal
           combat={gameState.activeCombat}
           player={human}
-          onAction={(action) => handleDispatch({ type: 'COMBAT_ACTION', action })}
+          onAction={(action) => requestHumanCommand({ type: 'COMBAT_ACTION', action })}
         />
       )}
 
       {gameState.phase === 'LEVEL_DRAFT' && activePlayer?.isHuman && (
         <LevelDraftModal
           player={activePlayer}
-          onChoose={(skillId) => handleDispatch({ type: 'CHOOSE_LEVEL_DRAFT', skillId })}
+          onChoose={(skillId) => requestHumanCommand({ type: 'CHOOSE_LEVEL_DRAFT', skillId })}
         />
       )}
 
@@ -335,20 +387,35 @@ export const App: React.FC = () => {
         <ContractDraftModal
           state={gameState}
           player={activePlayer}
-          onChoose={(contractId) => handleDispatch({ type: 'CHOOSE_CONTRACT_DRAFT', contractId })}
+          onChoose={(contractId) => requestHumanCommand({ type: 'CHOOSE_CONTRACT_DRAFT', contractId })}
         />
       )}
 
       {gameState.phase === 'GAME_OVER' && (
         <ResultModal
           state={gameState}
-          onPlayAgain={() => setGameState(null)}
+          onPlayAgain={() => {
+            setPendingConfirm(null);
+            setGameState(null);
+          }}
           onOpenRecords={() => setShowRecords(true)}
         />
       )}
 
+      {pendingConfirm && (
+        <ConfirmModal
+          spec={pendingConfirm.spec}
+          onCancel={() => {
+            soundEngine.click();
+            setPendingConfirm(null);
+          }}
+        />
+      )}
+
       {showRecords && <RecordsModal meta={meta} onClose={() => setShowRecords(false)} />}
-      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {rulesTab && (
+        <RulesModal initialTab={rulesTab} onClose={() => setRulesTab(null)} />
+      )}
 
       {toast && (
         <div
