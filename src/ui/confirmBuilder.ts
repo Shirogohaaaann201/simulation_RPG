@@ -187,14 +187,18 @@ export function buildConfirmForCommand(
       ? 0
       : computeAdjustedCost(b.sabotageCost, human, state, b);
     const stealMax = b.sabotageStealMax + (human.contracts.includes('C2_SHADOW_LEDGER') ? 10 : 0);
+    const extraLoss = target.contracts.includes('C2_SHADOW_LEDGER') ? 5 : 0;
+    const estLoss = Math.min(target.gold, stealMax + extraLoss);
+    const estGain = Math.min(stealMax, estLoss);
     return {
       spec: {
         title: `${target.name}への妨害確認`,
-        summary: 'メイン行動とゴールドを使い、相手を減速＋少額奪取します。',
+        summary: 'メイン行動とゴールドを使い、相手を減速＋少額奪取します（HPは減らしません）。',
         details: [
           { label: '費用', value: `-${cost}G（所持${human.gold}G）`, tone: 'bad' },
-          { label: '効果', value: `最大${stealMax}G奪取 / 次ターン移動-1 / 効率低下`, tone: 'warn', stacked: true },
-          { label: '保護ルール', value: '蓄積進捗・Lvは不変。次手番終了まで1R免疫を付与。', stacked: true },
+          { label: '収支目安', value: `相手-${estLoss}G / 自分+${estGain}G`, tone: 'warn' },
+          { label: '効果', value: '次ターン移動-1 / 効率低下（HP・蓄積進捗・Lvは不変）', stacked: true },
+          { label: '保護ルール', value: '対象の次手番終了まで1R免疫を付与。', stacked: true },
         ],
         warning: '既に勝利条件を達成している「完了宣言」（例：禁書18pt到達済みの図書館宣言）自体は止められません。到達前の減速・資金削りに使ってください。',
         confirmLabel: '妨害を実行',
@@ -221,11 +225,14 @@ export function buildConfirmForCommand(
 
   if (cmd.type === 'TRIGGER_ULT') {
     const meta = CHAR_META[human.charId];
+    const consumesAction = human.charId !== 'VARGAS';
     return {
       spec: {
         title: `★ 奥義発動「${meta.ultName}」`,
-        summary: '1試合1回の奥義を今すぐ発動します。',
-        details: [{ label: '効果', value: meta.ultDesc, tone: 'good' }],
+        summary: consumesAction
+          ? '1試合1回の奥義を今すぐ発動します（メイン行動を消費）。'
+          : '1試合1回の奥義を今すぐ発動します（メイン行動は消費せず、そのまま移動＋強襲可能）。',
+        details: [{ label: '効果', value: meta.ultDesc, tone: 'good', stacked: true }],
         confirmLabel: '発動する！',
         tone: 'primary',
       },
@@ -456,26 +463,52 @@ export function buildConfirmForCommand(
   if (cmd.type === 'COMBAT_ACTION' && state.activeCombat) {
     const c = state.activeCombat;
     const act = cmd.action;
+    const intent = c.enemy.intents[Math.min(c.turn - 1, c.enemy.intents.length - 1)];
+    const expectedEnemyShd = c.enemy.shield + (intent?.shieldGain ?? 0);
     if (act.kind === 'ATTACK') {
+      const raw = c.playerAtk * (1 + c.playerChargeBonus);
+      let mult = 1;
+      const parts: string[] = [`元${Math.floor(raw)}`];
+      if (c.playerStatuses.weakened > 0) {
+        mult *= b.weakenedMult;
+        parts.push(`×${b.weakenedMult}脱力`);
+      }
+      if (c.enemy.statuses.vulnerable > 0) {
+        mult *= b.vulnerableMult;
+        parts.push(`×${b.vulnerableMult}脆弱`);
+      }
+      if (expectedEnemyShd > 0) parts.push(`-敵SHD${expectedEnemyShd}`);
+      else parts.push('敵SHD0');
+      const est = Math.max(0, Math.floor(raw * mult) - expectedEnemyShd);
       return {
         spec: {
           title: '攻撃の確認',
           summary: `${c.turn}手目の行動として「攻撃」を実行します。`,
-          details: [{ label: '基礎攻撃', value: `${Math.round(c.playerAtk * (1 + c.playerChargeBonus))}（敵SHD・状態異常を反映）` }],
+          details: [
+            { label: '予想ダメージ', value: `${est}ダメージ（${parts.join(' ')}）`, tone: 'warn', stacked: true },
+          ],
           confirmLabel: '攻撃する',
           tone: 'danger',
         },
       };
     }
     if (act.kind === 'DEFEND') {
+      const defendGain = Math.floor(c.playerAtk * b.defendShieldRatio);
+      const rawE = (intent?.baseDamage ?? 0) * (1 + c.enemy.chargeBonus + (intent?.atkBuff ?? 0));
+      let eMult = 1;
+      if (c.enemy.statuses.weakened > 0) eMult *= b.weakenedMult;
+      if (c.playerStatuses.vulnerable > 0) eMult *= b.vulnerableMult;
+      const effShd = intent?.breaksShield ? 0 : c.playerShield + defendGain;
+      const estTaken = Math.max(0, Math.floor(rawE * eMult) - effShd);
       return {
         spec: {
           title: '防御（溜め）の確認',
           summary: `${c.turn}手目の行動として「防御」を実行します。`,
           details: [
-            { label: '効果', value: `SHD+${Math.floor(c.playerAtk * b.defendShieldRatio)} / 次手ATK+20%`, tone: 'good' },
+            { label: '効果', value: `SHD+${defendGain} / 次手ATK+20%`, tone: 'good' },
+            { label: '想定被ダメ', value: `${estTaken}ダメージ（元${Math.floor(rawE)}${intent?.atkBuff ? ' 強化込' : ''}${effShd > 0 ? ` -SHD${effShd}` : ''}）`, tone: 'warn', stacked: true },
           ],
-          warning: c.enemy.intents[Math.min(c.turn - 1, c.enemy.intents.length - 1)]?.breaksShield
+          warning: intent?.breaksShield
             ? '敵の次手は「破盾」効果を持っています！SHDが無効化されます。'
             : undefined,
           confirmLabel: '防御する',

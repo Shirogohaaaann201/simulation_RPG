@@ -85,7 +85,7 @@ export interface BalanceConfig {
 }
 
 export const BALANCE_CONFIG_V13: BalanceConfig = {
-  label: 'v1.5',
+  label: 'v1.5.1',
   saveVersion: 1,
   hexRadius: 3,
   maxLevel: 9,

@@ -7,7 +7,7 @@ import {
   getPlayerEffectiveMove,
   getPlayerForestFree,
 } from '../engine/engine';
-import { computeReachable } from '../engine/hex';
+import { computeReachable, isTileSealed, shortestPathCost } from '../engine/hex';
 import type { AiSpeed, CharId, EngineEvent, GameCommand, GameState } from '../engine/types';
 import { soundEngine } from '../platform/audio';
 import {
@@ -18,6 +18,7 @@ import {
   saveCurrentRun,
   saveMetaRecords,
   type ConfirmMode,
+  type LogFilterMode,
   type MetaRecords,
 } from '../platform/storage';
 import { CombatModal } from './components/CombatModal';
@@ -289,6 +290,15 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleChangeLogFilter = (logFilter: LogFilterMode) => {
+    soundEngine.click();
+    setMeta((prev) => {
+      const next: MetaRecords = { ...prev, logFilter };
+      saveMetaRecords(next);
+      return next;
+    });
+  };
+
   const human = gameState?.players.find((p) => p.isHuman) ?? null;
   const activePlayer = gameState ? gameState.players[gameState.activePlayerIndex] : null;
   const canHumanMove = Boolean(
@@ -363,6 +373,17 @@ export const App: React.FC = () => {
           onSelectTile={(k) => {
             soundEngine.click();
             setSelectedTileKey(k);
+            if (canHumanMove && !reachableKeys.has(k) && human) {
+              const dest = gameState.tiles[k];
+              if (dest && isTileSealed(dest, gameState.chapter)) {
+                showToast('このマスは第3章まで封印中です');
+              } else if (dest) {
+                const move = getPlayerEffectiveMove(gameState, human, ACTIVE_BALANCE);
+                const ff = getPlayerForestFree(gameState, human, ACTIVE_BALANCE);
+                const need = shortestPathCost(gameState.tiles, human.posKey, k, gameState.chapter, ff);
+                showToast(`届きません（必要移動力 ${need} / 現在 ${move}）`);
+              }
+            }
           }}
           onRequestMoveTile={(toKey) => requestHumanCommand({ type: 'MOVE', toKey })}
         />
@@ -372,6 +393,8 @@ export const App: React.FC = () => {
           selectedTileKey={selectedTileKey}
           aiPreviews={aiPreviews}
           confirmMode={meta.confirmMode}
+          logFilter={meta.logFilter}
+          onChangeLogFilter={handleChangeLogFilter}
           onDispatch={requestHumanCommand}
           onOpenGlossary={() => setRulesTab('GLOSSARY')}
         />

@@ -25,13 +25,15 @@ import {
 import { getTileDisplayName, hexDistanceKeys, isTileSealed } from '../../engine/hex';
 import { countPlayerCities, countTotalOutpostsDefeated } from '../../engine/progress';
 import type { GameCommand, GameState, PlayerIntentPreview } from '../../engine/types';
-import type { ConfirmMode } from '../../platform/storage';
+import type { ConfirmMode, LogFilterMode } from '../../platform/storage';
 
 interface SidePanelProps {
   state: GameState;
   selectedTileKey: string | null;
   aiPreviews: Record<number, PlayerIntentPreview>;
   confirmMode: ConfirmMode;
+  logFilter: LogFilterMode;
+  onChangeLogFilter: (m: LogFilterMode) => void;
   onDispatch: (cmd: GameCommand) => void;
   onOpenGlossary: () => void;
 }
@@ -41,12 +43,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   selectedTileKey,
   aiPreviews,
   confirmMode,
+  logFilter,
+  onChangeLogFilter,
   onDispatch,
   onOpenGlossary,
 }) => {
   const [mobileTab, setMobileTab] = useState<'ACTION' | 'TILE' | 'LOG'>('ACTION');
   const [showShop, setShowShop] = useState(false);
-  const [logFilter, setLogFilter] = useState<'ALL' | 'IMPORTANT'>('ALL');
 
   const human = state.players.find((p) => p.isHuman) ?? state.players[0];
   const isHumanTurn =
@@ -120,7 +123,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             l.category === 'SABOTAGE' ||
             l.text.includes('買収') ||
             l.text.includes('制圧') ||
-            l.text.includes('Lv.2')
+            l.text.includes('Lv.2') ||
+            l.text.includes('ロック') ||
+            l.text.includes('宣言') ||
+            l.text.includes('古文書')
         );
   const actedHint = isHumanTurn && human.hasActedThisTurn ? ' (行動済)' : '';
   const hasSageRod = human.weaponId === 'WPN_SAGE_ROD';
@@ -332,7 +338,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
           <section className="card">
             <div className="card-title">
               <span>現在地：{getTileDisplayName(currentTile)}</span>
-              {human.hasActedThisTurn && <span style={{ color: '#6ee7b7' }}>行動済</span>}
+              {human.hasActedThisTurn ? (
+                <span style={{ color: '#6ee7b7' }}>行動済</span>
+              ) : (
+                <span style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>各行動はメイン1回消費</span>
+              )}
             </div>
 
             {isHumanTurn && (
@@ -368,7 +378,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       disabled={!isHumanTurn || human.hasActedThisTurn}
                       onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'LIBRARY_DECLARE' })}
                     >
-                      <span>★ 禁書解読 完了宣言（勝利）</span>
+                      <span>★ 禁書解読 完了宣言（勝利）{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
                       <span>100%</span>
                     </button>
                   )}
@@ -433,12 +443,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     disabled={!isHumanTurn || human.hasActedThisTurn || human.gold < altarPayCost}
                     onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'ALTAR_PAY' })}
                   >
-                    <span>
-                      聖印を奉納して取得
-                      {human.gold < altarPayCost && (
-                        <span className="disable-hint">(G不足:あと{altarPayCost - human.gold}G)</span>
-                      )}
-                    </span>
+                      <span>
+                        聖印を奉納して取得
+                        {actedHint && <span className="disable-hint">{actedHint}</span>}
+                        {!actedHint && human.gold < altarPayCost && (
+                          <span className="disable-hint">(G不足:あと{altarPayCost - human.gold}G)</span>
+                        )}
+                      </span>
                     <span>-{altarPayCost}G</span>
                   </button>
                 )}
@@ -455,7 +466,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     >
                       <span>
                         最終儀式を詠唱（リーチ）
-                        {human.gold < chantCost && (
+                        {actedHint && <span className="disable-hint">{actedHint}</span>}
+                        {!actedHint && human.gold < chantCost && (
                           <span className="disable-hint">(G不足:あと{chantCost - human.gold}G)</span>
                         )}
                       </span>
@@ -469,7 +481,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                       disabled={!isHumanTurn || human.hasActedThisTurn}
                       onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'CATHEDRAL_FINISH' })}
                     >
-                      <span>★ 星霊儀式を完遂（勝利）</span>
+                      <span>★ 星霊儀式を完遂（勝利）{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
                       <span>100%</span>
                     </button>
                   )}
@@ -484,7 +496,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   disabled={!isHumanTurn || human.hasActedThisTurn}
                   onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'RUINS_EXPLORE' })}
                 >
-                  <span>遺跡を探索</span>
+                  <span>遺跡を探索{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
                   <span>+{ACTIVE_BALANCE.ruinsGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 8 : 0)}G / +{ACTIVE_BALANCE.ruinsResearchPoints}pt</span>
                 </button>
               )}
@@ -498,7 +510,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                     disabled={!isHumanTurn || human.hasActedThisTurn}
                     onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'MARKET_TRADE' })}
                   >
-                    <span>商取引（資金＋HP20%回復）</span>
+                    <span>商取引（資金＋HP20%回復）{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
                     <span>+{ACTIVE_BALANCE.marketGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 10 : 0)}G</span>
                   </button>
                   <button
@@ -525,7 +537,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                             onClick={() => onDispatch({ type: 'USE_FACILITY', action: 'MARKET_BUY_EQUIP', equipId: eid })}
                           >
                             <div>
-                              <span>[{eq.slot === 'WEAPON' ? '武' : '防'}] {eq.name}</span>
+                              <span>[{eq.slot === 'WEAPON' ? '武' : '防'}] {eq.name}{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
                               <span className="action-btn-sub">{eq.description}</span>
                             </div>
                             <span>{cost}G</span>
@@ -549,7 +561,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                             <div>
                               <span>
                                 {item.name}
-                                {full && <span className="disable-hint">(枠満杯)</span>}
+                                {actedHint && <span className="disable-hint">{actedHint}</span>}
+                                {!actedHint && full && <span className="disable-hint">(枠満杯)</span>}
                               </span>
                               <span className="action-btn-sub">{item.description}</span>
                             </div>
@@ -564,51 +577,58 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
               {/* Combat / Sweep (kept visible as disabled after acting for clarity) */}
               {hasEnemyTarget && enemySource && (
-                <div className="action-row">
-                  <button
-                    type="button"
-                    className="btn-danger"
-                    style={{ flex: 1 }}
-                    disabled={!canFightTile}
-                    onClick={() =>
-                      onDispatch({
-                        type: 'START_COMBAT',
-                        targetKind:
-                          enemySource === 'DEMON_LORD'
-                            ? 'DEMON_LORD'
-                            : enemySource === 'OUTPOST'
-                              ? 'OUTPOST'
-                              : enemySource === 'ALTAR_GUARD'
-                                ? 'ALTAR_GUARD'
-                                : 'TILE',
-                      })
-                    }
-                  >
-                    ⚔ {enemySource === 'DEMON_LORD'
-                      ? `魔王戦 (前哨弱体-${Math.min(3, outpostsDefeated) * Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%)`
-                      : enemySource === 'ALTAR_GUARD'
-                        ? '守護精霊戦'
-                        : '戦闘開始'}
-                    {actedHint && <span className="disable-hint">{actedHint}</span>}
-                  </button>
-                  {sweepEval?.canSweep && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div className="action-row">
                     <button
                       type="button"
-                      className="btn-primary"
+                      className="btn-danger"
+                      style={{ flex: 1 }}
+                      disabled={!canFightTile}
                       onClick={() =>
                         onDispatch({
-                          type: 'SWEEP_COMBAT',
+                          type: 'START_COMBAT',
                           targetKind:
-                            enemySource === 'OUTPOST'
-                              ? 'OUTPOST'
-                              : enemySource === 'ALTAR_GUARD'
-                                ? 'ALTAR_GUARD'
-                                : 'TILE',
+                            enemySource === 'DEMON_LORD'
+                              ? 'DEMON_LORD'
+                              : enemySource === 'OUTPOST'
+                                ? 'OUTPOST'
+                                : enemySource === 'ALTAR_GUARD'
+                                  ? 'ALTAR_GUARD'
+                                  : 'TILE',
                         })
                       }
                     >
-                      掃討(-{sweepEval.expectedHpLoss}HP)
+                      ⚔ {enemySource === 'DEMON_LORD'
+                        ? `魔王戦 (前哨弱体-${Math.min(3, outpostsDefeated) * Math.round(ACTIVE_BALANCE.outpostDebuffRate * 100)}%)`
+                        : enemySource === 'ALTAR_GUARD'
+                          ? '守護精霊戦'
+                          : '戦闘開始'}
+                      {actedHint && <span className="disable-hint">{actedHint}</span>}
                     </button>
+                    {sweepEval?.canSweep && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() =>
+                          onDispatch({
+                            type: 'SWEEP_COMBAT',
+                            targetKind:
+                              enemySource === 'OUTPOST'
+                                ? 'OUTPOST'
+                                : enemySource === 'ALTAR_GUARD'
+                                  ? 'ALTAR_GUARD'
+                                  : 'TILE',
+                          })
+                        }
+                      >
+                        掃討(-{sweepEval.expectedHpLoss}HP)
+                      </button>
+                    )}
+                  </div>
+                  {canFightTile && enemySource !== 'DEMON_LORD' && !sweepEval?.canSweep && (
+                    <div style={{ fontSize: 9.5, color: 'var(--text-dim)', paddingLeft: 2 }}>
+                      ※掃討は3手以内撃破＆被ダメ{Math.round(ACTIVE_BALANCE.sweepMaxHpLossRatio * 100)}%以下の格下時のみ出現
+                    </div>
                   )}
                 </div>
               )}
@@ -622,8 +642,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   onClick={() => onDispatch({ type: 'CHARGE_ULT' })}
                 >
                   <div>
-                    <span>奥義準備：{meta.ultName}</span>
-                    <span className="action-btn-sub">{meta.ultDesc}</span>
+                    <span>奥義準備：{meta.ultName}{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
+                    <span className="action-btn-sub">[行動消費] {meta.ultDesc}</span>
                   </div>
                   <span>次T発動</span>
                 </button>
@@ -636,8 +656,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   onClick={() => onDispatch({ type: 'TRIGGER_ULT', targetTileKey: selectedTileKey ?? undefined })}
                 >
                   <div>
-                    <span>★ 奥義発動：{meta.ultName}</span>
-                    <span className="action-btn-sub">{meta.ultDesc}</span>
+                    <span>★ 奥義発動：{meta.ultName}{actedHint && <span className="disable-hint">{actedHint}</span>}</span>
+                    <span className="action-btn-sub">
+                      [{human.charId === 'VARGAS' ? '行動非消費' : '行動消費'}] {meta.ultDesc}
+                    </span>
                   </div>
                   <span>今すぐ</span>
                 </button>
@@ -646,7 +668,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
               {/* Sabotage targets (visually separated from combat start!) */}
               {sabotageTargets.length > 0 && (
                 <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 5, marginTop: 2, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ fontSize: 10, color: '#fcd34d' }}>ライバル妨害（別枠・蓄積進捗は減らない）</div>
+                  <div style={{ fontSize: 10, color: '#fcd34d' }}>ライバル妨害（メイン行動消費・進捗不可侵）</div>
                   {sabotageTargets.map((t) => (
                     <button
                       key={t.id}
@@ -815,7 +837,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 type="button"
                 className={logFilter === 'ALL' ? 'pill-btn active' : ''}
                 style={{ padding: '1px 6px', fontSize: 10 }}
-                onClick={() => setLogFilter('ALL')}
+                onClick={() => onChangeLogFilter('ALL')}
               >
                 全部
               </button>
@@ -823,7 +845,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 type="button"
                 className={logFilter === 'IMPORTANT' ? 'pill-btn active' : ''}
                 style={{ padding: '1px 6px', fontSize: 10 }}
-                onClick={() => setLogFilter('IMPORTANT')}
+                onClick={() => onChangeLogFilter('IMPORTANT')}
               >
                 重要のみ
               </button>

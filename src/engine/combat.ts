@@ -451,7 +451,7 @@ export function stepCombat(
       ignoreEnemyShield,
       balance
     );
-    const parts: string[] = [`元${Math.round(playerBaseDmg)}`];
+    const parts: string[] = [`元${Math.floor(playerBaseDmg)}`];
     if (pWeak) parts.push(`×${balance.weakenedMult}脱力`);
     if (eVuln) parts.push(`×${balance.vulnerableMult}脆弱`);
     if (combat.enemy.shield > 0) {
@@ -510,12 +510,13 @@ export function stepCombat(
   }
   const eWeak = combat.enemy.statuses.weakened > 0;
   const pVuln = combat.playerStatuses.vulnerable > 0;
-  const eParts: string[] = [`元${Math.round(enemyRaw)}`];
+  const eParts: string[] = [`元${Math.floor(enemyRaw)}`];
+  if (intent.atkBuff) eParts.push('強化込');
   if (eWeak) eParts.push(`×${balance.weakenedMult}脱力`);
   if (pVuln) eParts.push(`×${balance.vulnerableMult}脆弱`);
   if (combat.playerShield > 0) eParts.push(`-SHD${combat.playerShield}`);
   if (absorbedByMerc > 0) eParts.push(`傭兵肩代わり${absorbedByMerc}`);
-  const eBreakdown = eParts.length > 1 ? `（${eParts.join(' ')}）` : '';
+  const eBreakdown = `（${eParts.join(' ')}）`;
   combat.playerHp = Math.max(0, combat.playerHp - rem);
   combat.log.push({
     turn: combat.turn,

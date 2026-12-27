@@ -600,6 +600,7 @@ button:disabled {
   color: #fca5a5;
   font-weight: 400;
   margin-left: 4px;
+  white-space: nowrap;
 }
 
 .turn-phase-hint {

@@ -72,7 +72,7 @@ export const CombatModal: React.FC<CombatModalProps> = ({
     expectedEnemyShield,
     false
   );
-  const pCalcParts: string[] = [`元${Math.round(rawPlayerAtk)}`];
+  const pCalcParts: string[] = [`元${Math.floor(rawPlayerAtk)}`];
   if (pWeak) pCalcParts.push(`×${ACTIVE_BALANCE.weakenedMult}脱力`);
   if (eVuln) pCalcParts.push(`×${ACTIVE_BALANCE.vulnerableMult}脆弱`);
   if (expectedEnemyShield > 0) pCalcParts.push(`-敵SHD${expectedEnemyShield}`);
@@ -92,7 +92,7 @@ export const CombatModal: React.FC<CombatModalProps> = ({
     false
   );
   const estEnemyDmgRaw = calcPreviewDmg(rawEnemyDmg, eWeak, pVuln, 0, true);
-  const eCalcParts: string[] = [`元${Math.round(rawEnemyDmg)}`];
+  const eCalcParts: string[] = [`元${Math.floor(rawEnemyDmg)}`];
   if (intent.atkBuff) eCalcParts.push('強化込');
   if (eWeak) eCalcParts.push(`×${ACTIVE_BALANCE.weakenedMult}脱力`);
   if (pVuln) eCalcParts.push(`×${ACTIVE_BALANCE.vulnerableMult}脆弱`);

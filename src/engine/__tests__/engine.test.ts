@@ -181,4 +181,22 @@ describe('Multi-Victory Strategy RPG Core Engine', () => {
     const r2 = stepCombat(r1.combat, { kind: 'ATTACK' }, p, ACTIVE_BALANCE, r1.nextRngState);
     expect(startHp - r2.combat.playerHp).toBe(10);
   });
+
+  it('keeps sabotage HP untouched and logs exact target loss vs actor gain', () => {
+    const s = createInitialState({ seed: 606, maxRounds: 18, humanCharId: 'VARGAS', shuffleSeats: false });
+    const p0 = s.players[0];
+    const p1 = s.players[1];
+    p1.posKey = p0.posKey;
+    p0.gold = 50;
+    p1.gold = 40;
+    p1.contracts.push('C2_SHADOW_LEDGER'); // target loses +5G extra
+    const hpBefore = p1.hp;
+
+    const res = applyCommand(s, { type: 'SABOTAGE', targetPlayerId: p1.id });
+    expect(res.ok).toBe(true);
+    expect(res.nextState.players[1].hp).toBe(hpBefore);
+    expect(res.nextState.players[1].gold).toBe(20); // -20G (15 + 5 extra)
+    expect(res.nextState.players[0].gold).toBe(45); // 50 - 20 + 15 gain
+    expect(res.nextState.log.at(-1)?.text).toContain('相手-20G・自分+15G');
+  });
 });

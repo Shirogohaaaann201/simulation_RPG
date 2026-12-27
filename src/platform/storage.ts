@@ -5,6 +5,7 @@ const CURRENT_RUN_KEY = 'multi_victory_rpg_current_run';
 const META_RECORDS_KEY = 'multi_victory_rpg_meta_records';
 
 export type ConfirmMode = 'ALL' | 'IMPORTANT' | 'OFF';
+export type LogFilterMode = 'ALL' | 'IMPORTANT';
 
 export interface MetaRecords {
   saveVersion: number;
@@ -12,6 +13,7 @@ export interface MetaRecords {
   aiSpeed: AiSpeed;
   confirmActions: boolean;
   confirmMode: ConfirmMode;
+  logFilter: LogFilterMode;
   /** Key format: `${charId}:${route}` -> clear count */
   clears: Record<string, number>;
   bestRounds: Record<string, number>;
@@ -26,6 +28,7 @@ export function createDefaultMetaRecords(): MetaRecords {
     aiSpeed: 'NORMAL',
     confirmActions: true,
     confirmMode: 'ALL',
+    logFilter: 'ALL',
     clears: {},
     bestRounds: {},
     totalGamesPlayed: 0,
@@ -110,11 +113,14 @@ export function loadMetaRecords(): MetaRecords {
         : parsed.confirmActions === false
           ? 'OFF'
           : 'ALL';
+    const logFilter: LogFilterMode =
+      parsed.logFilter === 'IMPORTANT' ? 'IMPORTANT' : 'ALL';
     return {
       ...createDefaultMetaRecords(),
       ...parsed,
       confirmMode: migratedMode,
       confirmActions: migratedMode !== 'OFF',
+      logFilter,
       clears: parsed.clears && typeof parsed.clears === 'object' ? parsed.clears : {},
       bestRounds: parsed.bestRounds && typeof parsed.bestRounds === 'object' ? parsed.bestRounds : {},
     };

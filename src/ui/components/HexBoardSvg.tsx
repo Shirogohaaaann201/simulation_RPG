@@ -145,7 +145,7 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
             strokeWidth = 3;
           }
           if (isSelected) {
-            stroke = '#fde047';
+            stroke = '#f8fafc';
             strokeWidth = 3.5;
           }
 
@@ -175,8 +175,8 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
               )}
 
               {/* Icon */}
-              <g transform={`translate(${c.x - 10}, ${c.y - 24})`} style={{ pointerEvents: 'none' }}>
-                <TileIcon kind={tile.kind} size={19} color={sealed ? '#64748b' : meta.color} />
+              <g transform={`translate(${c.x - 9}, ${c.y - 25})`} style={{ pointerEvents: 'none' }}>
+                <TileIcon kind={tile.kind} size={tile.kind === 'CITY' ? 17 : 19} color={sealed ? '#64748b' : meta.color} />
               </g>
 
               {/* Short label */}
@@ -374,7 +374,7 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
       </svg>
 
       <div className="board-legend">
-        <span><strong style={{ color: '#fde047' }}>黄枠</strong>：選択中</span>
+        <span><strong style={{ color: '#f8fafc' }}>白枠</strong>：選択中</span>
         <span><strong style={{ color: '#10b981' }}>緑破線</strong>：到達可</span>
         <span><strong>実線矢印</strong>：AI確定予告</span>
         <span><strong>破線矢印</strong>：AI方針</span>

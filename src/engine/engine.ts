@@ -1345,12 +1345,14 @@ export function applyCommand(
     if (player.gold < cost) {
       return { nextState: inputState, events, ok: false, error: `ゴールドが不足しています（必要: ${cost}G）。` };
     }
+    const prevG = player.gold;
     player.gold -= cost;
     const stealMax = balance.sabotageStealMax + (player.contracts.includes('C2_SHADOW_LEDGER') ? 10 : 0);
     const extraLoss = target.contracts.includes('C2_SHADOW_LEDGER') ? 5 : 0;
     const stolen = Math.min(target.gold, stealMax + extraLoss);
+    const gainedByActor = Math.min(stealMax, stolen);
     target.gold -= stolen;
-    player.gold += Math.min(stealMax, stolen);
+    player.gold += gainedByActor;
     target.movePenalty = Math.max(target.movePenalty, 1);
     target.efficiencyDebuff = true;
     target.sabotageImmune = true;
@@ -1359,7 +1361,7 @@ export function applyCommand(
     addLog(
       state,
       player.id,
-      `【妨害】${player.name}が${target.name}を妨害！（-${cost}G / ${stolen}G奪取・減速・1R免疫付与）`,
+      `【妨害】${player.name}が${target.name}を妨害！（-${cost}G / 相手-${stolen}G・自分+${gainedByActor}G・所持${prevG}→${player.gold}G / 減速・1R免疫付与）`,
       'SABOTAGE'
     );
     events.push({ kind: 'SABOTAGE', message: `${target.name}へ妨害!` });
@@ -1618,11 +1620,17 @@ export function applyCommand(
       if (player.gold < cost) {
         return { nextState: inputState, events, ok: false, error: `ゴールドが不足しています（必要: ${cost}G）。` };
       }
+      const prevG = player.gold;
       player.gold -= cost;
       applyEquip(player, eq.id);
       player.gold += balance.marketPurchaseBonusGold;
       player.hasActedThisTurn = true;
-      addLog(state, player.id, `${player.name}が市場で「${eq.name}」を購入（-${cost}G）`, 'ACTION');
+      addLog(
+        state,
+        player.id,
+        `${player.name}が市場で「${eq.name}」を購入（-${cost}G / 購入ボーナス+${balance.marketPurchaseBonusGold}G / 所持${prevG}→${player.gold}G）`,
+        'ACTION'
+      );
       events.push({ kind: 'FACILITY', message: `購入: ${eq.name}` });
       return { nextState: state, events, ok: true };
     }
@@ -1640,11 +1648,17 @@ export function applyCommand(
       if (player.gold < cost) {
         return { nextState: inputState, events, ok: false, error: `ゴールドが不足しています（必要: ${cost}G）。` };
       }
+      const prevG = player.gold;
       player.gold -= cost;
       player.consumables.push(item.id);
       player.gold += balance.marketPurchaseBonusGold;
       player.hasActedThisTurn = true;
-      addLog(state, player.id, `${player.name}が市場で「${item.name}」を購入（-${cost}G）`, 'ACTION');
+      addLog(
+        state,
+        player.id,
+        `${player.name}が市場で「${item.name}」を購入（-${cost}G / 購入ボーナス+${balance.marketPurchaseBonusGold}G / 所持${prevG}→${player.gold}G）`,
+        'ACTION'
+      );
       events.push({ kind: 'FACILITY', message: `購入: ${item.name}` });
       return { nextState: state, events, ok: true };
     }
