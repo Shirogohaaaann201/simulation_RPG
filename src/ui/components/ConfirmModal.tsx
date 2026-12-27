@@ -56,9 +56,50 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ spec, onCancel }) =>
 
   const btnClass = TONE_BTN_CLASS[spec.tone ?? 'primary'];
 
+  if (spec.isMovePreview) {
+    return (
+      <div className="confirm-move-layer" role="dialog" aria-modal="false" aria-label={spec.title}>
+        <div className="confirm-move-bar">
+          <div className="confirm-move-head">
+            <strong className="confirm-move-title">{spec.title}</strong>
+            <button
+              type="button"
+              style={{ padding: '2px 7px', fontSize: 11, flexShrink: 0 }}
+              onClick={onCancel}
+            >
+              ✕
+            </button>
+          </div>
+          <div className="confirm-move-details">
+            {spec.details.map((d, i) => (
+              <div key={i} className="confirm-move-row">
+                <span className="confirm-detail-label">{d.label}</span>
+                <strong
+                  className="confirm-move-val"
+                  style={{ color: DETAIL_COLORS[d.tone ?? 'default'] }}
+                >
+                  {d.value}
+                </strong>
+              </div>
+            ))}
+          </div>
+          {spec.warning && <div className="confirm-warning" style={{ marginBottom: 6 }}>⚠ {spec.warning}</div>}
+          <div className="confirm-actions">
+            <button type="button" onClick={onCancel}>
+              キャンセル
+            </button>
+            <button type="button" className={btnClass} autoFocus onClick={spec.onConfirm}>
+              {spec.confirmLabel ?? 'ここへ移動'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`modal-backdrop confirm-backdrop ${spec.isMovePreview ? 'move-preview' : ''}`}
+      className="modal-backdrop confirm-backdrop"
       onClick={onCancel}
     >
       <div

@@ -118,8 +118,8 @@ export const CombatModal: React.FC<CombatModalProps> = ({
   const losePct = Math.round((ACTIVE_BALANCE.loseGoldRatio + (hasGambler ? 0.1 : 0)) * 100);
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-box" style={{ borderColor: '#f43f5e' }}>
+    <div className="modal-backdrop combat-modal-backdrop">
+      <div className="modal-box combat-modal-box" style={{ borderColor: '#f43f5e' }}>
         <div className="modal-header" style={{ marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
           <h2 style={{ fontSize: 15.5 }}>⚔ 3手ミニ戦術バトル — 第 {combat.turn} / {combat.maxTurns} 手</h2>
           <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -270,73 +270,82 @@ export const CombatModal: React.FC<CombatModalProps> = ({
         )}
 
         {subMode === 'SKILL' && (
-          <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {combat.playerSkills.map((sk) => {
-              const disabled = sk.cooldown > 0 || (sk.oncePerCombat && sk.used);
-              return (
-                <button
-                  key={sk.id}
-                  type="button"
-                  className="action-btn btn-gold"
-                  disabled={disabled}
-                  onClick={() => {
-                    setSubMode('MAIN');
-                    onAction({ kind: 'SKILL', skillId: sk.id });
-                  }}
-                >
-                  <div>
-                    <strong>{sk.name}</strong>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{sk.description}</div>
-                  </div>
-                  <span style={{ fontSize: 10.5 }}>
-                    {sk.oncePerCombat ? (sk.used ? '使用済' : '1戦1回') : sk.cooldown > 0 ? `CT ${sk.cooldown}` : `CT ${sk.maxCooldown}`}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="combat-submenu-wrap">
+            <div className="combat-submenu-grid">
+              {combat.playerSkills.map((sk) => {
+                const disabled = sk.cooldown > 0 || (sk.oncePerCombat && sk.used);
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    className="action-btn btn-gold"
+                    disabled={disabled}
+                    onClick={() => {
+                      setSubMode('MAIN');
+                      onAction({ kind: 'SKILL', skillId: sk.id });
+                    }}
+                  >
+                    <div>
+                      <strong>{sk.name}</strong>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{sk.description}</div>
+                    </div>
+                    <span style={{ fontSize: 10.5, flexShrink: 0 }}>
+                      {sk.oncePerCombat ? (sk.used ? '使用済' : '1戦1回') : sk.cooldown > 0 ? `CT ${sk.cooldown}` : `CT ${sk.maxCooldown}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
             <button type="button" onClick={() => setSubMode('MAIN')}>← 戻る</button>
           </div>
         )}
 
         {subMode === 'ITEM' && (
-          <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11, color: '#fde68a', padding: '2px 4px' }}>
+          <div className="combat-submenu-wrap">
+            <div style={{ fontSize: 11, color: '#fde68a', padding: '1px 4px' }}>
               ※ 道具の使用は戦闘の<strong>1手を消費</strong>します（煙玉は即離脱）。
             </div>
             {combatItems.length === 0 && (
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 6px' }}>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '3px 6px' }}>
                 戦闘中に使用できる消耗品を持っていません。
               </div>
             )}
-            {combatItems.map((it) => (
+            {combatItems.length > 0 && (
+              <div className="combat-submenu-grid">
+                {combatItems.map((it) => (
+                  <button
+                    key={`${it.id}-${it.idx}`}
+                    type="button"
+                    className="action-btn btn-primary"
+                    onClick={() => {
+                      setSubMode('MAIN');
+                      onAction({ kind: 'ITEM', itemIndex: it.idx });
+                    }}
+                  >
+                    <div>
+                      <strong>{it.def.name}</strong>
+                      <div style={{ fontSize: 10.5 }}>{it.def.description}</div>
+                    </div>
+                    <span style={{ flexShrink: 0 }}>使う(1手)</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="combat-submenu-footer">
               <button
-                key={`${it.id}-${it.idx}`}
                 type="button"
-                className="action-btn btn-primary"
+                className="btn-danger"
+                style={{ flex: 1 }}
                 onClick={() => {
                   setSubMode('MAIN');
-                  onAction({ kind: 'ITEM', itemIndex: it.idx });
+                  onAction({ kind: 'FLEE' });
                 }}
               >
-                <div>
-                  <strong>{it.def.name}</strong>
-                  <div style={{ fontSize: 10.5 }}>{it.def.description}</div>
-                </div>
-                <span>使う(1手)</span>
+                逃走して戦闘を終了
+                {player.charId === 'VARGAS' ? `（不退転：${ACTIVE_BALANCE.vargasFleeGoldCost}G＋35%追撃）` : '（ペナルティなし）'}
               </button>
-            ))}
-            <button
-              type="button"
-              className="btn-danger"
-              onClick={() => {
-                setSubMode('MAIN');
-                onAction({ kind: 'FLEE' });
-              }}
-            >
-              逃走して戦闘を終了
-              {player.charId === 'VARGAS' ? `（不退転：${ACTIVE_BALANCE.vargasFleeGoldCost}G＋35%追撃）` : '（ペナルティなし）'}
-            </button>
-            <button type="button" onClick={() => setSubMode('MAIN')}>← 戻る</button>
+              <button type="button" onClick={() => setSubMode('MAIN')}>← 戻る</button>
+            </div>
           </div>
         )}
 

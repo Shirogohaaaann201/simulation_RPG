@@ -26,6 +26,7 @@ import { getTileDisplayName, hexDistanceKeys, isTileSealed } from '../../engine/
 import { countPlayerCities, countTotalOutpostsDefeated } from '../../engine/progress';
 import type { GameCommand, GameState, PlayerIntentPreview } from '../../engine/types';
 import type { ConfirmMode, LogFilterMode } from '../../platform/storage';
+import { computeNextStepHint } from '../nextStepHint';
 
 interface SidePanelProps {
   state: GameState;
@@ -64,6 +65,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const meta = CHAR_META[human.charId];
   const outpostsDefeated = countTotalOutpostsDefeated(state);
   const myCities = countPlayerCities(state, human.id);
+  const nextStepHint = computeNextStepHint(state, human);
 
   const lvContrib = Math.floor((human.level / ACTIVE_BALANCE.maxLevel) * 55);
   const outpostContrib = human.outpostsDefeated * 15;
@@ -182,8 +184,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
       <div className="side-scroll">
         {/* Player Status & Actions */}
-        <div className={mobileTab !== 'ACTION' ? 'hide-mobile' : ''} style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          <section className="card">
+        <div className={`side-action-group ${mobileTab !== 'ACTION' ? 'hide-mobile' : ''}`}>
+          <section className="card card-status">
             <div className="card-title">
               <span style={{ color: human.color, fontSize: 13 }}>
                 ● {human.name} (Lv.{human.level}/{ACTIVE_BALANCE.maxLevel})
@@ -335,7 +337,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
           </section>
 
           {/* Action Buttons */}
-          <section className="card">
+          <section className="card card-actions">
             <div className="card-title">
               <span>現在地：{getTileDisplayName(currentTile)}</span>
               {human.hasActedThisTurn ? (
@@ -343,6 +345,19 @@ export const SidePanel: React.FC<SidePanelProps> = ({
               ) : (
                 <span style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>各行動はメイン1回消費</span>
               )}
+            </div>
+
+            <div className="landscape-mini-stats">
+              <span style={{ color: human.color, fontWeight: 700 }}>{human.name} Lv.{human.level}</span>
+              <span style={{ color: '#6ee7b7' }}>HP {human.hp}/{human.maxHp}</span>
+              <span style={{ color: '#fda4af' }}>ATK {effAtk}</span>
+              <span style={{ color: '#fcd34d' }}>{human.gold}G</span>
+              <span style={{ color: '#bae6fd' }}>移{effMove}</span>
+            </div>
+
+            <div className="next-step-guide" style={{ borderColor: nextStepHint.color }}>
+              <span className="next-step-badge" style={{ color: nextStepHint.color }}>次</span>
+              <span className="next-step-text">{nextStepHint.text}</span>
             </div>
 
             {isHumanTurn && (
@@ -742,7 +757,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  className={human.hasActedThisTurn ? 'btn-primary' : ''}
+                  className={`end-turn-inline ${human.hasActedThisTurn ? 'btn-primary' : ''}`}
                   style={{ flex: 1 }}
                   disabled={!isHumanTurn}
                   onClick={() => onDispatch({ type: 'END_TURN' })}
@@ -860,6 +875,28 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             ))}
           </div>
         </section>
+      </div>
+
+      <div className="landscape-turn-footer">
+        <div className="landscape-footer-status">
+          {!isHumanTurn ? (
+            <span>AI手番進行中…</span>
+          ) : !human.hasMovedThisTurn ? (
+            <span>緑枠で移動 / この場で行動可</span>
+          ) : !human.hasActedThisTurn ? (
+            <span>行動を選択してください</span>
+          ) : (
+            <span style={{ color: '#6ee7b7' }}>行動完了・終了可</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`landscape-end-btn ${isHumanTurn && human.hasActedThisTurn ? 'btn-primary' : ''}`}
+          disabled={!isHumanTurn}
+          onClick={() => onDispatch({ type: 'END_TURN' })}
+        >
+          ターン終了 ▶
+        </button>
       </div>
     </aside>
   );

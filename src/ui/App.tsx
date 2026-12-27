@@ -22,6 +22,7 @@ import {
   type MetaRecords,
 } from '../platform/storage';
 import { CombatModal } from './components/CombatModal';
+import { CombatResultBanner, type CombatResultSummary } from './components/CombatResultBanner';
 import { ConfirmModal, type ConfirmSpec } from './components/ConfirmModal';
 import { ContractDraftModal } from './components/ContractDraftModal';
 import { HexBoardSvg } from './components/HexBoardSvg';
@@ -32,6 +33,7 @@ import { RulesModal } from './components/RulesModal';
 import { SidePanel } from './components/SidePanel';
 import { TitleScreen } from './components/TitleScreen';
 import { TopProgressBar } from './components/TopProgressBar';
+import { getTileDisplayName } from '../engine/hex';
 import { buildConfirmForCommand, shouldConfirmCommand } from './confirmBuilder';
 
 function playEventsSound(events: EngineEvent[], humanWon?: boolean): void {
@@ -90,7 +92,11 @@ export const App: React.FC = () => {
   const [showRecords, setShowRecords] = useState(false);
   const [rulesTab, setRulesTab] = useState<'RULES' | 'GLOSSARY' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [combatResult, setCombatResult] = useState<CombatResultSummary | null>(null);
+  const [dismissedRotateTip, setDismissedRotateTip] = useState(false);
   const recordedGameSeedRef = useRef<number | null>(null);
+  const gameStateRef = useRef<GameState | null>(null);
+  gameStateRef.current = gameState;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -102,26 +108,74 @@ export const App: React.FC = () => {
   const executeCommand = useCallback(
     (cmd: GameCommand) => {
       soundEngine.unlock();
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const res = applyCommand(prev, cmd);
-        if (!res.ok) {
-          if (res.error) showToast(res.error);
-          return prev;
-        }
-        const humanWon =
-          res.nextState.winner && res.nextState.players[res.nextState.winner.playerId]?.isHuman;
-        playEventsSound(res.events, res.nextState.phase === 'GAME_OVER' ? Boolean(humanWon) : undefined);
+      const prev = gameStateRef.current;
+      if (!prev) return;
+      const res = applyCommand(prev, cmd);
+      if (!res.ok) {
+        if (res.error) showToast(res.error);
+        return;
+      }
 
-        if (res.nextState.phase === 'GAME_OVER') {
-          clearCurrentRun();
-          setSavedRun(null);
-        } else {
-          saveCurrentRun(res.nextState);
-          setSavedRun(res.nextState);
+      const humanWon =
+        res.nextState.winner && res.nextState.players[res.nextState.winner.playerId]?.isHuman;
+      playEventsSound(res.events, res.nextState.phase === 'GAME_OVER' ? Boolean(humanWon) : undefined);
+
+      // Capture combat result summary for UI feedback banner (engine unchanged)
+      const prevActive = prev.players[prev.activePlayerIndex];
+      const combatEndedByAction =
+        prev.phase === 'COMBAT' &&
+        prev.activeCombat !== null &&
+        res.nextState.phase !== 'COMBAT' &&
+        Boolean(prev.players[prev.activeCombat.playerId]?.isHuman);
+      const combatEndedBySweep = cmd.type === 'SWEEP_COMBAT' && Boolean(prevActive?.isHuman);
+
+      if ((combatEndedByAction || combatEndedBySweep) && res.nextState.phase !== 'GAME_OVER') {
+        const actorId = combatEndedByAction ? prev.activeCombat!.playerId : prevActive.id;
+        const beforeP = prev.players[actorId];
+        const afterP = res.nextState.players[actorId];
+        const newLogs = res.nextState.log.slice(prev.log.length);
+
+        let outcome: CombatResultSummary['outcome'] = 'DRAW';
+        if (res.events.some((e) => e.kind === 'COMBAT_WIN') || combatEndedBySweep) {
+          outcome = 'VICTORY';
+        } else if (res.events.some((e) => e.kind === 'COMBAT_LOSE')) {
+          outcome = 'DEFEAT';
+        } else if (newLogs.some((l) => l.text.includes('離脱'))) {
+          outcome = 'FLED';
+        } else if (newLogs.some((l) => l.text.includes('引き分け'))) {
+          outcome = 'DRAW';
         }
-        return res.nextState;
-      });
+
+        const enemyName = combatEndedByAction
+          ? prev.activeCombat!.enemy.name
+          : getTileDisplayName(prev.tiles[beforeP.posKey]);
+        const rewardsText = newLogs
+          .filter((l) => l.category === 'COMBAT' || l.category === 'ACTION' || l.category === 'SYSTEM')
+          .map((l) => l.text)
+          .slice(-3);
+
+        setCombatResult({
+          outcome,
+          enemyName,
+          wasSweep: combatEndedBySweep,
+          goldDelta: afterP.gold - beforeP.gold,
+          hpBefore: beforeP.hp,
+          hpAfter: afterP.hp,
+          levelUpText:
+            afterP.level > beforeP.level ? `Lv.${beforeP.level} → Lv.${afterP.level}` : undefined,
+          rewardsText,
+        });
+      }
+
+      if (res.nextState.phase === 'GAME_OVER') {
+        clearCurrentRun();
+        setSavedRun(null);
+      } else {
+        saveCurrentRun(res.nextState);
+        setSavedRun(res.nextState);
+      }
+      gameStateRef.current = res.nextState;
+      setGameState(res.nextState);
     },
     [showToast]
   );
@@ -214,6 +268,7 @@ export const App: React.FC = () => {
             saveCurrentRun(cur);
             setSavedRun(cur);
           }
+          gameStateRef.current = cur;
           return cur;
         });
       } else {
@@ -230,6 +285,7 @@ export const App: React.FC = () => {
     soundEngine.click();
     recordedGameSeedRef.current = null;
     setPendingConfirm(null);
+    setCombatResult(null);
     const init = createInitialState({
       seed,
       maxRounds,
@@ -249,6 +305,7 @@ export const App: React.FC = () => {
     if (loaded) {
       recordedGameSeedRef.current = null;
       setPendingConfirm(null);
+      setCombatResult(null);
       setGameState(loaded);
       setSelectedTileKey(loaded.players.find((p) => p.isHuman)?.posKey ?? null);
     }
@@ -325,6 +382,12 @@ export const App: React.FC = () => {
   if (!gameState) {
     return (
       <>
+        {!dismissedRotateTip && (
+          <div className="portrait-rotate-tip" role="status">
+            <span>スマホは<strong>横画面推奨</strong>です（マップと行動を同時表示）</span>
+            <button type="button" onClick={() => setDismissedRotateTip(true)}>閉じる</button>
+          </div>
+        )}
         <TitleScreen
           savedRun={savedRun}
           meta={meta}
@@ -343,6 +406,12 @@ export const App: React.FC = () => {
 
   return (
     <div className="game-shell">
+      {!dismissedRotateTip && (
+        <div className="portrait-rotate-tip" role="status">
+          <span>スマホは<strong>横画面推奨</strong>です（マップと行動を同時表示）</span>
+          <button type="button" onClick={() => setDismissedRotateTip(true)}>閉じる</button>
+        </div>
+      )}
       <TopProgressBar
         state={gameState}
         aiSpeed={meta.aiSpeed}
@@ -356,6 +425,7 @@ export const App: React.FC = () => {
         onReturnTitle={() => {
           soundEngine.click();
           setPendingConfirm(null);
+          setCombatResult(null);
           setSavedRun(loadCurrentRun());
           setGameState(null);
         }}
@@ -411,14 +481,24 @@ export const App: React.FC = () => {
         />
       )}
 
-      {gameState.phase === 'LEVEL_DRAFT' && activePlayer?.isHuman && (
+      {combatResult && gameState.phase !== 'GAME_OVER' && (
+        <CombatResultBanner
+          result={combatResult}
+          onDismiss={() => {
+            soundEngine.click();
+            setCombatResult(null);
+          }}
+        />
+      )}
+
+      {!combatResult && gameState.phase === 'LEVEL_DRAFT' && activePlayer?.isHuman && (
         <LevelDraftModal
           player={activePlayer}
           onChoose={(skillId) => requestHumanCommand({ type: 'CHOOSE_LEVEL_DRAFT', skillId })}
         />
       )}
 
-      {gameState.phase === 'CONTRACT_DRAFT' && activePlayer?.isHuman && (
+      {!combatResult && gameState.phase === 'CONTRACT_DRAFT' && activePlayer?.isHuman && (
         <ContractDraftModal
           state={gameState}
           player={activePlayer}
@@ -431,6 +511,7 @@ export const App: React.FC = () => {
           state={gameState}
           onPlayAgain={() => {
             setPendingConfirm(null);
+            setCombatResult(null);
             setGameState(null);
           }}
           onOpenRecords={() => setShowRecords(true)}
