@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { CHAR_META, TILE_META } from '../../engine/contentPools';
 import { axialToPixel, getTileShortName, hexPolygonPoints, isTileSealed } from '../../engine/hex';
 import type { GameState, PlayerIntentPreview } from '../../engine/types';
+import type { ConfirmMode } from '../../platform/storage';
 import { TileIcon } from './Icons';
 
 interface HexBoardSvgProps {
@@ -11,6 +12,7 @@ interface HexBoardSvgProps {
   previewMovePath?: string[];
   aiPreviews: Record<number, PlayerIntentPreview>;
   canHumanMove: boolean;
+  confirmMode: ConfirmMode;
   onSelectTile: (key: string) => void;
   onRequestMoveTile: (key: string) => void;
 }
@@ -24,6 +26,7 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
   previewMovePath,
   aiPreviews,
   canHumanMove,
+  confirmMode,
   onSelectTile,
   onRequestMoveTile,
 }) => {
@@ -75,9 +78,9 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
         <div className="board-banner" style={{ borderColor: activePlayer.color }}>
           {activePlayer.isHuman ? (
             !activePlayer.hasMovedThisTurn ? (
-              <span>🟢 あなたの手番：緑枠タップで移動確認（移動前でも行動可）</span>
+              <span>🟢 あなたの手番：緑枠タップで移動{confirmMode !== 'OFF' ? '確認' : ''}（移動前でも行動可）</span>
             ) : !activePlayer.hasActedThisTurn ? (
-              <span>⚡ メイン行動を1つ選択してください（確認モーダル付）</span>
+              <span>⚡ メイン行動を1つ選択してください{confirmMode === 'ALL' ? '（確認付）' : ''}</span>
             ) : (
               <span>✅ 行動完了 — 「ターン終了」を押してください</span>
             )
@@ -172,17 +175,17 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
               )}
 
               {/* Icon */}
-              <g transform={`translate(${c.x - 10}, ${c.y - 20})`} style={{ pointerEvents: 'none' }}>
-                <TileIcon kind={tile.kind} size={20} color={sealed ? '#64748b' : meta.color} />
+              <g transform={`translate(${c.x - 10}, ${c.y - 24})`} style={{ pointerEvents: 'none' }}>
+                <TileIcon kind={tile.kind} size={19} color={sealed ? '#64748b' : meta.color} />
               </g>
 
               {/* Short label */}
               <text
                 x={c.x}
-                y={c.y + 12}
+                y={c.y + 8}
                 textAnchor="middle"
-                fill={sealed ? '#94a3b8' : '#e2e8f0'}
-                fontSize={tile.kind === 'CITY' ? '9.8' : '10.5'}
+                fill={sealed ? '#94a3b8' : '#f1f5f9'}
+                fontSize={tile.kind === 'CITY' ? '9.6' : '10.2'}
                 fontWeight="700"
                 style={{ pointerEvents: 'none' }}
               >
@@ -193,10 +196,10 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
               {sealed && (
                 <text
                   x={c.x}
-                  y={c.y + 24}
+                  y={c.y + 21}
                   textAnchor="middle"
                   fill="#94a3b8"
-                  fontSize="9"
+                  fontSize="8.8"
                   fontWeight="700"
                   style={{ pointerEvents: 'none' }}
                 >
@@ -205,17 +208,29 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
               )}
 
               {tile.kind === 'CITY' && tile.cityLevel > 0 && (
-                <text
-                  x={c.x}
-                  y={c.y + 25}
-                  textAnchor="middle"
-                  fill={cityOwner?.color ?? '#fcd34d'}
-                  fontSize="9.2"
-                  fontWeight="800"
-                  style={{ pointerEvents: 'none' }}
-                >
-                  {cityOwner ? `${CHAR_META[cityOwner.charId].shortGlyph}:` : ''}Lv.{tile.cityLevel}{tile.cityLocked ? '🔒' : ''}
-                </text>
+                <g style={{ pointerEvents: 'none' }}>
+                  <rect
+                    x={c.x - 21}
+                    y={c.y + 12}
+                    width="42"
+                    height="12.5"
+                    rx="4"
+                    fill="#0b1120"
+                    fillOpacity="0.88"
+                    stroke={cityOwner?.color ?? '#fcd34d'}
+                    strokeWidth="0.9"
+                  />
+                  <text
+                    x={c.x}
+                    y={c.y + 21.5}
+                    textAnchor="middle"
+                    fill={cityOwner?.color ?? '#fcd34d'}
+                    fontSize="8.5"
+                    fontWeight="800"
+                  >
+                    {cityOwner ? `${CHAR_META[cityOwner.charId].shortGlyph}:` : ''}Lv.{tile.cityLevel}{tile.cityLocked ? '🔒' : ''}
+                  </text>
+                </g>
               )}
 
               {outpostDone && (
@@ -310,10 +325,9 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
           if (!c) return null;
           return list.map((p, idx) => {
             const count = list.length;
-            const spread = count === 1 ? 0 : 12;
-            const angle = count === 1 ? 0 : (Math.PI * 2 * idx) / count - Math.PI / 2;
-            const ox = c.x + (count === 1 ? 18 : Math.cos(angle) * spread);
-            const oy = c.y + (count === 1 ? -16 : Math.sin(angle) * spread - 2);
+            const ox = count === 1 ? c.x + 19 : c.x + (idx - (count - 1) / 2) * 14;
+            const oy = count === 1 ? c.y - 18 : c.y - 21;
+            const r = count === 1 ? 9.5 : 8;
             const isActive = p.id === state.activePlayerIndex && state.phase !== 'GAME_OVER';
             const meta = CHAR_META[p.charId];
             return (
@@ -322,36 +336,36 @@ export const HexBoardSvg: React.FC<HexBoardSvgProps> = ({
                   <circle
                     cx={ox}
                     cy={oy}
-                    r="13.5"
+                    r={r + 2.8}
                     fill="none"
                     stroke="#f8fafc"
                     strokeWidth="2"
-                    opacity="0.9"
+                    opacity="0.92"
                   />
                 )}
                 <circle
                   cx={ox}
                   cy={oy}
-                  r="10.5"
+                  r={r}
                   fill={p.color}
                   stroke="#0b1120"
-                  strokeWidth="2"
+                  strokeWidth="1.8"
                 />
                 <text
                   x={ox}
-                  y={oy + 3.8}
+                  y={oy + 3.4}
                   textAnchor="middle"
                   fill="#0b1120"
-                  fontSize="11"
+                  fontSize={count === 1 ? '10' : '9'}
                   fontWeight="900"
                 >
                   {meta.shortGlyph}
                 </text>
                 {p.sabotageImmune && (
-                  <circle cx={ox + 8} cy={oy - 8} r="4" fill="#38bdf8" stroke="#0b1120" strokeWidth="1" />
+                  <circle cx={ox + 7} cy={oy - 7} r="3.5" fill="#38bdf8" stroke="#0b1120" strokeWidth="1" />
                 )}
                 {p.ultCharged && (
-                  <circle cx={ox - 8} cy={oy - 8} r="4.5" fill="#fbbf24" stroke="#0b1120" strokeWidth="1" />
+                  <circle cx={ox - 7} cy={oy - 7} r="4" fill="#fbbf24" stroke="#0b1120" strokeWidth="1" />
                 )}
               </g>
             );

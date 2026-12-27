@@ -432,18 +432,25 @@ export function stepCombat(
   // Apply enemy shield gain from intent before player strike so GUARD feels fair?
   // Spec: player acts first, then enemy acts with previewed intent.
   if (playerActsWithAttack) {
+    const pWeak = combat.playerStatuses.weakened > 0;
+    const eVuln = combat.enemy.statuses.vulnerable > 0;
     const dmg = calcDamage(
       playerBaseDmg,
-      combat.playerStatuses.weakened > 0,
-      combat.enemy.statuses.vulnerable > 0,
+      pWeak,
+      eVuln,
       combat.enemy.shield,
       ignoreEnemyShield,
       balance
     );
+    const parts: string[] = [`元${Math.round(playerBaseDmg)}`];
+    if (pWeak) parts.push(`×${balance.weakenedMult}脱力`);
+    if (eVuln) parts.push(`×${balance.vulnerableMult}脆弱`);
+    if (combat.enemy.shield > 0) parts.push(ignoreEnemyShield ? 'SHD無視' : `-敵SHD${combat.enemy.shield}`);
+    const breakdown = parts.length > 1 ? `（${parts.join(' ')}）` : '';
     combat.enemy.hp = Math.max(0, combat.enemy.hp - dmg);
     combat.log.push({
       turn: combat.turn,
-      text: `${combat.enemy.name}に${dmg}ダメージ！`,
+      text: `${combat.enemy.name}に${dmg}ダメージ！${breakdown}`,
       tone: 'player',
     });
     if (hasPoisonEdge && combat.enemy.hp > 0) {
@@ -491,10 +498,18 @@ export function stepCombat(
     combat.playerMercBuffer -= absorbedByMerc;
     rem -= absorbedByMerc;
   }
+  const eWeak = combat.enemy.statuses.weakened > 0;
+  const pVuln = combat.playerStatuses.vulnerable > 0;
+  const eParts: string[] = [`元${Math.round(enemyRaw)}`];
+  if (eWeak) eParts.push(`×${balance.weakenedMult}脱力`);
+  if (pVuln) eParts.push(`×${balance.vulnerableMult}脆弱`);
+  if (combat.playerShield > 0) eParts.push(`-SHD${combat.playerShield}`);
+  if (absorbedByMerc > 0) eParts.push(`傭兵肩代わり${absorbedByMerc}`);
+  const eBreakdown = eParts.length > 1 ? `（${eParts.join(' ')}）` : '';
   combat.playerHp = Math.max(0, combat.playerHp - rem);
   combat.log.push({
     turn: combat.turn,
-    text: `${combat.enemy.name}の「${intent.label}」→ ${eDmg}ダメージ${absorbedByMerc > 0 ? `(傭兵肩代わり${absorbedByMerc})` : ''}`,
+    text: `${combat.enemy.name}の「${intent.label}」→ ${eDmg}ダメージ${eBreakdown}`,
     tone: 'enemy',
   });
 

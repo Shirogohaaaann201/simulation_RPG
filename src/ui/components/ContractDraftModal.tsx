@@ -41,7 +41,7 @@ export const ContractDraftModal: React.FC<ContractDraftModalProps> = ({
         )}
 
         <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 12 }}>
-          ルールを曲げる大きな方針を1つ契約します（通常Lvアップとは別枠・確認画面で決定）。
+          ルールを曲げる大きな方針を1つ契約します（通常Lvアップとは別枠）。
         </p>
 
         <div className="choice-grid">

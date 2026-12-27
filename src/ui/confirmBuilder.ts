@@ -19,14 +19,25 @@ import {
   getPlayerForestFree,
   getTileEnemySource,
 } from '../engine/engine';
-import { computeReachable, getTileDisplayName } from '../engine/hex';
+import { computeReachable, getTileDisplayName, getTileShortName } from '../engine/hex';
 import { countTotalOutpostsDefeated } from '../engine/progress';
 import type { GameCommand, GameState, PlayerState } from '../engine/types';
+import type { ConfirmMode } from '../platform/storage';
 import type { ConfirmSpec } from './components/ConfirmModal';
 
 export interface BuiltConfirm {
   spec: Omit<ConfirmSpec, 'onConfirm'>;
   previewMovePath?: string[];
+}
+
+export function shouldConfirmCommand(mode: ConfirmMode, cmd: GameCommand): boolean {
+  if (mode === 'OFF') return false;
+  if (mode === 'ALL') return true;
+  // IMPORTANT mode: skip repetitive confirms on standard combat turn commands (ATTACK/DEFEND/SKILL/ITEM)
+  if (cmd.type === 'COMBAT_ACTION' && cmd.action.kind !== 'FLEE') {
+    return false;
+  }
+  return true;
 }
 
 export function buildConfirmForCommand(
@@ -45,10 +56,16 @@ export function buildConfirmForCommand(
     if (!node) return null;
     const dest = state.tiles[cmd.toKey];
     const isWait = cmd.toKey === human.posKey;
+    const routeText = node.path
+      .map((k) => state.tiles[k])
+      .filter(Boolean)
+      .map((t) => getTileShortName(t))
+      .join(' → ');
     const details: ConfirmSpec['details'] = [
       { label: '移動先', value: getTileDisplayName(dest) },
-      { label: '移動コスト', value: isWait ? '0マス（待機）' : `${node.cost} / ${move}` },
-      { label: '施設効果', value: TILE_META[dest.kind].desc },
+      { label: '移動経路', value: isWait ? 'その場で待機' : routeText, stacked: !isWait && node.path.length >= 3 },
+      { label: '移動コスト', value: isWait ? '0マス（待機）' : `${node.cost} / ${move}（確定後は持ち越し不可）` },
+      { label: '施設効果', value: TILE_META[dest.kind].desc, stacked: true },
     ];
     if (node.passesCity && !human.cityPassGoldEarnedThisTurn && b.chars[human.charId].cityPassGold > 0) {
       const gain = b.chars[human.charId].cityPassGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 10 : 0);
@@ -63,10 +80,11 @@ export function buildConfirmForCommand(
         title: isWait ? '待機の確認' : '移動の確認',
         summary: isWait
           ? `${getTileDisplayName(dest)} に留まり、移動フェーズを確定しますか？`
-          : `${getTileDisplayName(dest)} へ移動しますか？（確定後の引き返しはできません）`,
+          : `${getTileDisplayName(dest)} へ移動しますか？（確定後の引き返し不可）`,
         details,
         confirmLabel: isWait ? '待機する' : 'ここへ移動',
         tone: 'primary',
+        isMovePreview: !isWait,
       },
       previewMovePath: isWait ? undefined : node.path,
     };
@@ -82,7 +100,7 @@ export function buildConfirmForCommand(
         summary: 'あなたのターンを終了し、次のライバルの手番へ進みます。',
         details: [
           { label: '現在の状態', value: `R${state.round} / HP ${human.hp}/${human.maxHp} / ${human.gold}G` },
-          { label: '移動', value: human.hasMovedThisTurn ? '完了' : '未移動', tone: human.hasMovedThisTurn ? 'good' : 'warn' },
+          { label: '移動', value: human.hasMovedThisTurn ? '完了（1回移動済）' : '未移動', tone: human.hasMovedThisTurn ? 'good' : 'warn' },
           { label: 'メイン行動', value: human.hasActedThisTurn ? '完了' : '未行動', tone: human.hasActedThisTurn ? 'good' : 'warn' },
         ],
         warning: warnings.length > 0 ? `${warnings.join('・')}。このまま終了しますか？` : undefined,
@@ -175,9 +193,10 @@ export function buildConfirmForCommand(
         summary: 'メイン行動とゴールドを使い、相手を減速＋少額奪取します。',
         details: [
           { label: '費用', value: `-${cost}G（所持${human.gold}G）`, tone: 'bad' },
-          { label: '効果', value: `最大${stealMax}G奪取 / 次ターン移動-1 / 効率低下`, tone: 'warn' },
-          { label: '保護ルール', value: '相手の蓄積進捗・Lvは不変。次手番終了まで1R免疫を付与。' },
+          { label: '効果', value: `最大${stealMax}G奪取 / 次ターン移動-1 / 効率低下`, tone: 'warn', stacked: true },
+          { label: '保護ルール', value: '蓄積進捗・Lvは不変。次手番終了まで1R免疫を付与。', stacked: true },
         ],
+        warning: '既に勝利条件を達成している「完了宣言」（例：禁書18pt到達済みの図書館宣言）自体は止められません。到達前の減速・資金削りに使ってください。',
         confirmLabel: '妨害を実行',
         tone: 'danger',
       },
@@ -299,18 +318,23 @@ export function buildConfirmForCommand(
         details.push({ label: '工作強化', value: `-${b.vargasWorkBoostGoldDiscount}G 割引を消費`, tone: 'good' });
       }
       if (cmd.action === 'CITY_LOCK') {
-        details.push({ label: '効果', value: '買収コストを2倍に保護（連邦％自体は不変）', tone: 'warn' });
+        details.push({ label: '効果', value: '買収コストを2倍に保護（連邦％自体は不変）', tone: 'warn', stacked: true });
       } else if (cmd.action === 'CITY_BUYOUT') {
         const owner = curTile.cityOwnerId !== null ? state.players[curTile.cityOwnerId] : null;
-        details.push({ label: '効果', value: `${owner?.name ?? '相手'}から奪取し、自Lv.1都市化`, tone: 'good' });
+        details.push({ label: '効果', value: `${owner?.name ?? '相手'}から奪取し、自Lv.1都市化`, tone: 'good', stacked: true });
       } else {
-        details.push({ label: '効果', value: '自都市の支持Lv上昇（連邦％上昇 / 成長+1pt）', tone: 'good' });
+        details.push({ label: '効果', value: '自都市の支持Lv上昇（連邦％上昇 / 成長+1pt）', tone: 'good', stacked: true });
       }
+      const warning =
+        cmd.action === 'CITY_UPGRADE_LV2'
+          ? '強化直後は「未ロック」のため、ライバルに買収される可能性があります。次の手番で盟約ロックすると買収コストが2倍になります。'
+          : undefined;
       return {
         spec: {
           title: `${info.label}の確認`,
           summary: `${getTileDisplayName(curTile)} で「${info.label}」を実行しますか？`,
           details,
+          warning,
           confirmLabel: '実行する',
           tone: 'gold',
         },

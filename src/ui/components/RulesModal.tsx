@@ -66,7 +66,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   {
     term: '妨害 / 免疫',
     short: `距離0〜1の相手に${ACTIVE_BALANCE.sabotageCost}Gで減速＋奪取`,
-    detail: '蓄積進捗やLvは絶対に減りません。一度受けると対象の次手番終了まで追加妨害を受けない「1R免疫」が付きます。',
+    detail: '蓄積進捗やLvは絶対に減りません。既に目標達成済みの完了宣言（例：禁書18pt到達後の宣言）自体は止められません。一度受けると対象の次手番終了まで追加妨害を受けない「1R免疫」が付きます。',
   },
 ];
 
@@ -139,7 +139,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose, initialTab = 'R
             <div className="card">
               <strong>ターンの流れ &amp; 3手ミニ戦術バトル</strong>：
               <br />・1手番＝「移動1回（到達範囲から選択・0マス待機可）＋メイン行動1回」。移動前でもその場で行動可能です。
-              <br />・誤操作防止のため、移動・行動には<strong>確認モーダル</strong>が出ます（上部「確認」ボタンでON/OFF切替可）。
+              <br />・誤操作防止の確認モーダルは上部「確認」ボタンで <strong>全部 → 重要のみ → OFF</strong> に切替できます。
               <br />・戦闘は最大3手。3手以内に倒すと勝利、3手経過は引き分け（押し返し・ペナルティなし）、HP0で敗北撤退（G-{Math.round(b.loseGoldRatio * 100)}%、進捗とLvは不変）。
             </div>
           </div>

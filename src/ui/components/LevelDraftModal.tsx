@@ -52,7 +52,7 @@ export const LevelDraftModal: React.FC<LevelDraftModalProps> = ({ player, onChoo
           </span>
         </div>
         <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 12.5 }}>
-          新しい技または常時パッシブを1つ習得してください（確認画面で決定）。
+          新しい技または常時パッシブを1つ習得してください。
         </p>
 
         <div className="choice-grid">

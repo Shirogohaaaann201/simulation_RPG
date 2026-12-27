@@ -4,6 +4,7 @@ export interface ConfirmDetailLine {
   label: string;
   value: string;
   tone?: 'default' | 'good' | 'bad' | 'warn';
+  stacked?: boolean;
 }
 
 export interface ConfirmSpec {
@@ -13,6 +14,7 @@ export interface ConfirmSpec {
   warning?: string;
   confirmLabel?: string;
   tone?: 'default' | 'primary' | 'danger' | 'gold' | 'research' | 'ritual';
+  isMovePreview?: boolean;
   onConfirm: () => void;
 }
 
@@ -55,7 +57,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ spec, onCancel }) =>
   const btnClass = TONE_BTN_CLASS[spec.tone ?? 'primary'];
 
   return (
-    <div className="modal-backdrop confirm-backdrop" onClick={onCancel}>
+    <div
+      className={`modal-backdrop confirm-backdrop ${spec.isMovePreview ? 'move-preview' : ''}`}
+      onClick={onCancel}
+    >
       <div
         className="modal-box confirm-box"
         role="dialog"
@@ -63,9 +68,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ spec, onCancel }) =>
         aria-label={spec.title}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header" style={{ marginBottom: 8 }}>
-          <h2 style={{ fontSize: 15.5 }}>{spec.title}</h2>
-          <button type="button" style={{ padding: '3px 8px', fontSize: 11 }} onClick={onCancel}>
+        <div className="modal-header" style={{ marginBottom: 8, gap: 8 }}>
+          <h2 style={{ fontSize: 14.5, lineHeight: 1.35 }}>{spec.title}</h2>
+          <button
+            type="button"
+            style={{ padding: '3px 8px', fontSize: 11, flexShrink: 0 }}
+            onClick={onCancel}
+          >
             ✕
           </button>
         </div>
@@ -76,12 +85,20 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ spec, onCancel }) =>
 
         {spec.details.length > 0 && (
           <div className="confirm-details">
-            {spec.details.map((d, i) => (
-              <div key={i} className="confirm-detail-row">
-                <span style={{ color: 'var(--text-muted)' }}>{d.label}</span>
-                <strong style={{ color: DETAIL_COLORS[d.tone ?? 'default'] }}>{d.value}</strong>
-              </div>
-            ))}
+            {spec.details.map((d, i) => {
+              const isStacked = d.stacked || d.value.length > 26;
+              return (
+                <div key={i} className={`confirm-detail-row ${isStacked ? 'stacked' : ''}`}>
+                  <span className="confirm-detail-label">{d.label}</span>
+                  <strong
+                    className="confirm-detail-value"
+                    style={{ color: DETAIL_COLORS[d.tone ?? 'default'] }}
+                  >
+                    {d.value}
+                  </strong>
+                </div>
+              );
+            })}
           </div>
         )}
 

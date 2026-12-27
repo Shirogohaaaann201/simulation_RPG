@@ -17,6 +17,7 @@ import {
   recordGameOutcome,
   saveCurrentRun,
   saveMetaRecords,
+  type ConfirmMode,
   type MetaRecords,
 } from '../platform/storage';
 import { CombatModal } from './components/CombatModal';
@@ -30,7 +31,7 @@ import { RulesModal } from './components/RulesModal';
 import { SidePanel } from './components/SidePanel';
 import { TitleScreen } from './components/TitleScreen';
 import { TopProgressBar } from './components/TopProgressBar';
-import { buildConfirmForCommand } from './confirmBuilder';
+import { buildConfirmForCommand, shouldConfirmCommand } from './confirmBuilder';
 
 function playEventsSound(events: EngineEvent[], humanWon?: boolean): void {
   for (const ev of events) {
@@ -129,7 +130,7 @@ export const App: React.FC = () => {
       soundEngine.unlock();
       if (!gameState) return;
       const humanPlayer = gameState.players.find((p) => p.isHuman);
-      if (!meta.confirmActions || !humanPlayer) {
+      if (!humanPlayer || !shouldConfirmCommand(meta.confirmMode, cmd)) {
         executeCommand(cmd);
         return;
       }
@@ -150,7 +151,7 @@ export const App: React.FC = () => {
         previewMovePath: built.previewMovePath,
       });
     },
-    [gameState, meta.confirmActions, executeCommand]
+    [gameState, meta.confirmMode, executeCommand]
   );
 
   // Record meta victory matrix once per finished run
@@ -271,12 +272,19 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleToggleConfirm = () => {
+  const handleCycleConfirmMode = () => {
     soundEngine.click();
+    const order: ConfirmMode[] = ['ALL', 'IMPORTANT', 'OFF'];
+    const labels: Record<ConfirmMode, string> = { ALL: '全部', IMPORTANT: '重要のみ(戦闘短縮)', OFF: 'OFF' };
     setMeta((prev) => {
-      const next = { ...prev, confirmActions: !prev.confirmActions };
+      const nextMode = order[(order.indexOf(prev.confirmMode) + 1) % order.length];
+      const next: MetaRecords = {
+        ...prev,
+        confirmMode: nextMode,
+        confirmActions: nextMode !== 'OFF',
+      };
       saveMetaRecords(next);
-      showToast(`実行確認モーダル：${next.confirmActions ? 'ON' : 'OFF'}`);
+      showToast(`実行確認モーダル：${labels[nextMode]}`);
       return next;
     });
   };
@@ -329,10 +337,10 @@ export const App: React.FC = () => {
         state={gameState}
         aiSpeed={meta.aiSpeed}
         muted={meta.muted}
-        confirmActions={meta.confirmActions}
+        confirmMode={meta.confirmMode}
         onChangeSpeed={handleChangeSpeed}
         onToggleMute={handleToggleMute}
-        onToggleConfirm={handleToggleConfirm}
+        onCycleConfirmMode={handleCycleConfirmMode}
         onOpenRules={(tab) => setRulesTab(tab ?? 'RULES')}
         onOpenRecords={() => setShowRecords(true)}
         onReturnTitle={() => {
@@ -351,6 +359,7 @@ export const App: React.FC = () => {
           previewMovePath={pendingConfirm?.previewMovePath}
           aiPreviews={aiPreviews}
           canHumanMove={canHumanMove}
+          confirmMode={meta.confirmMode}
           onSelectTile={(k) => {
             soundEngine.click();
             setSelectedTileKey(k);
@@ -362,6 +371,7 @@ export const App: React.FC = () => {
           state={gameState}
           selectedTileKey={selectedTileKey}
           aiPreviews={aiPreviews}
+          confirmMode={meta.confirmMode}
           onDispatch={requestHumanCommand}
           onOpenGlossary={() => setRulesTab('GLOSSARY')}
         />

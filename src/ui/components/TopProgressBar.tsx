@@ -1,16 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ACTIVE_BALANCE } from '../../engine/balanceConfig';
 import { ERA_THEMES, ROUTE_META } from '../../engine/contentPools';
+import { countPlayerCities } from '../../engine/progress';
 import type { AiSpeed, GameState } from '../../engine/types';
+import type { ConfirmMode } from '../../platform/storage';
 
 interface TopProgressBarProps {
   state: GameState;
   aiSpeed: AiSpeed;
   muted: boolean;
-  confirmActions: boolean;
+  confirmMode: ConfirmMode;
   onChangeSpeed: (s: AiSpeed) => void;
   onToggleMute: () => void;
-  onToggleConfirm: () => void;
+  onCycleConfirmMode: () => void;
   onOpenRules: (tab?: 'RULES' | 'GLOSSARY') => void;
   onOpenRecords: () => void;
   onReturnTitle: () => void;
@@ -22,18 +24,25 @@ const CHAPTER_NAMES: Record<1 | 2 | 3, string> = {
   3: '決戦期',
 };
 
+const CONFIRM_LABEL: Record<ConfirmMode, string> = {
+  ALL: '全部',
+  IMPORTANT: '重要',
+  OFF: 'OFF',
+};
+
 export const TopProgressBar: React.FC<TopProgressBarProps> = ({
   state,
   aiSpeed,
   muted,
-  confirmActions,
+  confirmMode,
   onChangeSpeed,
   onToggleMute,
-  onToggleConfirm,
+  onCycleConfirmMode,
   onOpenRules,
   onOpenRecords,
   onReturnTitle,
 }) => {
+  const [inspectPlayerId, setInspectPlayerId] = useState<number | null>(null);
   const eraDef = state.activeEraTheme ? ERA_THEMES[state.activeEraTheme] : null;
   const human = state.players.find((p) => p.isHuman);
   const viewerIsLilia = human?.charId === 'LILIA';
@@ -44,6 +53,9 @@ export const TopProgressBar: React.FC<TopProgressBarProps> = ({
       : viewerIsLilia && state.chapter === 2
         ? `次章候補: ${ERA_THEMES[state.ch3ThemeCandidates[0]].name} / ${ERA_THEMES[state.ch3ThemeCandidates[1]].name}`
         : null;
+
+  const inspected = inspectPlayerId !== null ? state.players[inspectPlayerId] : null;
+  const inspectedCities = inspected ? countPlayerCities(state, inspected.id) : null;
 
   return (
     <header className="top-bar">
@@ -74,17 +86,17 @@ export const TopProgressBar: React.FC<TopProgressBarProps> = ({
           const isReach = p.progress.max >= ACTIVE_BALANCE.reachThreshold;
           const isNearReach = !isReach && p.progress.max >= 65;
           return (
-            <div
+            <button
               key={p.id}
+              type="button"
               className={`p-meter ${isTurn ? 'active' : ''} ${isReach ? 'reach' : isNearReach ? 'near-reach' : ''}`}
-              title={`武力:${p.progress.CONQUEST}% / 禁書:${p.progress.RESEARCH}% / 連邦:${p.progress.DIPLOMACY}% / 儀式:${p.progress.RITUAL}%`}
+              style={{ textAlign: 'left', width: '100%' }}
+              onClick={() => setInspectPlayerId(inspectPlayerId === p.id ? null : p.id)}
+              title="タップで4ルートの進捗内訳を表示"
             >
               <div className="p-meter-row">
                 <span className="p-meter-name">
-                  <span
-                    className="p-dot"
-                    style={{ background: p.color }}
-                  />
+                  <span className="p-dot" style={{ background: p.color }} />
                   <span className="p-name-text">{p.name}</span>
                   {p.isHuman && <span className="p-badge-self">自</span>}
                   {isReach && <span className="p-badge-reach">リーチ</span>}
@@ -100,7 +112,7 @@ export const TopProgressBar: React.FC<TopProgressBarProps> = ({
                   style={{ width: `${Math.min(100, p.progress.max)}%`, background: best.color }}
                 />
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -132,11 +144,11 @@ export const TopProgressBar: React.FC<TopProgressBarProps> = ({
         </button>
         <button
           type="button"
-          className={confirmActions ? 'pill-btn active' : ''}
-          onClick={onToggleConfirm}
-          title="誤操作防止の実行確認モーダル ON/OFF"
+          className={confirmMode !== 'OFF' ? 'pill-btn active' : ''}
+          onClick={onCycleConfirmMode}
+          title="実行確認モーダル切替（全部 → 重要のみ → OFF）"
         >
-          確認:{confirmActions ? 'ON' : 'OFF'}
+          確認:{CONFIRM_LABEL[confirmMode]}
         </button>
         <button type="button" onClick={onToggleMute} title="効果音 ON/OFF">
           {muted ? '🔇' : '🔊'}
@@ -146,6 +158,56 @@ export const TopProgressBar: React.FC<TopProgressBarProps> = ({
         <button type="button" onClick={onOpenRecords}>記録</button>
         <button type="button" onClick={onReturnTitle}>タイトル</button>
       </div>
+
+      {inspected && inspectedCities && (
+        <div className="modal-backdrop" onClick={() => setInspectPlayerId(null)}>
+          <div className="modal-box" style={{ maxWidth: 380, borderColor: inspected.color }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: 8 }}>
+              <h2 style={{ color: inspected.color, fontSize: 15.5 }}>
+                {inspected.name} の進捗内訳 {inspected.isHuman ? '(あなた)' : '(AI)'}
+              </h2>
+              <button type="button" style={{ padding: '3px 8px' }} onClick={() => setInspectPlayerId(null)}>閉じる</button>
+            </div>
+            <div className="confirm-details">
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label">基本</span>
+                <strong className="confirm-detail-value">Lv.{inspected.level}/{ACTIVE_BALANCE.maxLevel} ・ {inspected.gold}G</strong>
+              </div>
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label" style={{ color: '#f43f5e' }}>武力制覇</span>
+                <strong className="confirm-detail-value">
+                  {inspected.progress.CONQUEST}%（Lv{inspected.level} / 前哨{inspected.outpostsDefeated}）
+                </strong>
+              </div>
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label" style={{ color: '#38bdf8' }}>禁書解読</span>
+                <strong className="confirm-detail-value">
+                  {inspected.progress.RESEARCH}%（{inspected.researchPoints}/{ACTIVE_BALANCE.researchTargetPoints}pt）
+                </strong>
+              </div>
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label" style={{ color: '#f59e0b' }}>連邦盟主</span>
+                <strong className="confirm-detail-value">
+                  {inspected.progress.DIPLOMACY}%（Lv2:{inspectedCities.lv2}/4・Lv1:{inspectedCities.lv1}・ロック:{inspectedCities.locked}）
+                </strong>
+              </div>
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label" style={{ color: '#a78bfa' }}>星霊儀式</span>
+                <strong className="confirm-detail-value">
+                  {inspected.progress.RITUAL}%（聖印{inspected.seals}/{ACTIVE_BALANCE.ritualSealsRequired}{inspected.ritualChanted ? '・詠唱済' : ''}）
+                </strong>
+              </div>
+              <div className="confirm-detail-row">
+                <span className="confirm-detail-label">状態</span>
+                <strong className="confirm-detail-value">
+                  {inspected.sabotageImmune ? '妨害免疫中' : '妨害可'}
+                  {inspected.ultCharged ? ' / 奥義準備済' : ''}
+                </strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

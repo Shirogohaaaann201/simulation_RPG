@@ -46,13 +46,20 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
   const intent = enemy.intents[Math.min(combat.turn - 1, enemy.intents.length - 1)];
 
   const rawPlayerAtk = combat.playerAtk * (1 + combat.playerChargeBonus);
+  const pWeak = combat.playerStatuses.weakened > 0;
+  const eVuln = enemy.statuses.vulnerable > 0;
   const estPlayerDmg = calcPreviewDmg(
     rawPlayerAtk,
-    combat.playerStatuses.weakened > 0,
-    enemy.statuses.vulnerable > 0,
+    pWeak,
+    eVuln,
     enemy.shield,
     false
   );
+  const pCalcParts: string[] = [`元${Math.round(rawPlayerAtk)}`];
+  if (pWeak) pCalcParts.push(`×${ACTIVE_BALANCE.weakenedMult}脱力`);
+  if (eVuln) pCalcParts.push(`×${ACTIVE_BALANCE.vulnerableMult}脆弱`);
+  if (enemy.shield > 0) pCalcParts.push(`-敵SHD${enemy.shield}`);
+  const pCalcNote = pCalcParts.length > 1 ? ` (${pCalcParts.join(' ')})` : '';
 
   const rawEnemyDmg = intent.baseDamage * (1 + enemy.chargeBonus);
   const effectivePlayerShd = intent.breaksShield ? 0 : combat.playerShield;
@@ -187,7 +194,7 @@ export const CombatModal: React.FC<CombatModalProps> = ({ combat, player, onActi
             >
               <div style={{ fontSize: 13.5 }}>1. 攻撃</div>
               <div style={{ fontSize: 10.5, opacity: 0.9 }}>
-                予想 {estPlayerDmg} ダメージ{enemy.shield > 0 ? `(敵SHD${enemy.shield}考慮)` : ''}
+                予想 {estPlayerDmg} ダメージ{pCalcNote}
               </div>
             </button>
             <button

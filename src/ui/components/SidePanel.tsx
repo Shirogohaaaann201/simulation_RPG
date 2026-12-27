@@ -25,11 +25,13 @@ import {
 import { getTileDisplayName, hexDistanceKeys, isTileSealed } from '../../engine/hex';
 import { countPlayerCities, countTotalOutpostsDefeated } from '../../engine/progress';
 import type { GameCommand, GameState, PlayerIntentPreview } from '../../engine/types';
+import type { ConfirmMode } from '../../platform/storage';
 
 interface SidePanelProps {
   state: GameState;
   selectedTileKey: string | null;
   aiPreviews: Record<number, PlayerIntentPreview>;
+  confirmMode: ConfirmMode;
   onDispatch: (cmd: GameCommand) => void;
   onOpenGlossary: () => void;
 }
@@ -38,11 +40,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   state,
   selectedTileKey,
   aiPreviews,
+  confirmMode,
   onDispatch,
   onOpenGlossary,
 }) => {
   const [mobileTab, setMobileTab] = useState<'ACTION' | 'TILE' | 'LOG'>('ACTION');
   const [showShop, setShowShop] = useState(false);
+  const [logFilter, setLogFilter] = useState<'ALL' | 'IMPORTANT'>('ALL');
 
   const human = state.players.find((p) => p.isHuman) ?? state.players[0];
   const isHumanTurn =
@@ -103,7 +107,21 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const sabotageTargets = nearbyRivals.filter((p) => !p.sabotageImmune);
   const immuneNearby = nearbyRivals.filter((p) => p.sabotageImmune);
 
-  const recentLogs = [...state.log].slice(-30).reverse();
+  const recentLogsAll = [...state.log].slice(-30).reverse();
+  const recentLogs =
+    logFilter === 'ALL'
+      ? recentLogsAll
+      : recentLogsAll.filter(
+          (l) =>
+            l.category === 'REACH' ||
+            l.category === 'WIN' ||
+            l.category === 'ERA' ||
+            l.category === 'CONTRACT' ||
+            l.category === 'SABOTAGE' ||
+            l.text.includes('買収') ||
+            l.text.includes('制圧')
+        );
+  const actedHint = isHumanTurn && human.hasActedThisTurn ? ' (行動済)' : '';
 
   const cityBaseLabel = (() => {
     if (!currentTile || !cityInfo?.action) return '';
@@ -265,10 +283,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   {human.consumables.map((cid, idx) => {
                     const def = CONSUMABLE_POOL[cid];
                     const disabled = !isHumanTurn || !def.usableOnMap;
-                    const reason = !isHumanTurn
-                      ? '手番外'
-                      : !def.usableOnMap
-                        ? '戦闘専用'
+                    const reason = !def.usableOnMap
+                      ? '戦闘専用'
+                      : !isHumanTurn
+                        ? '手番外'
                         : '';
                     return (
                       <button
@@ -313,9 +331,9 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             {isHumanTurn && (
               <div className="turn-phase-hint">
                 {!human.hasMovedThisTurn
-                  ? '① 緑破線マスをタップして移動（確認あり）。移動前でもこの場で下の行動ができます。'
+                  ? `① 緑破線マスをタップして移動${confirmMode !== 'OFF' ? '（確認あり）' : ''}。移動前でもこの場で下の行動ができます。`
                   : !human.hasActedThisTurn
-                    ? '② メイン行動を1つ選んでください（実行前に確認モーダルが表示されます）。'
+                    ? `② メイン行動を1つ選んでください${confirmMode === 'ALL' ? '（実行前に確認モーダル表示）' : confirmMode === 'IMPORTANT' ? '（重要操作は確認付）' : ''}。`
                     : '③ このターンの行動は完了。「ターン終了」を押してください。'}
               </div>
             )}
@@ -367,28 +385,32 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
               {/* City */}
               {currentTile.kind === 'CITY' && cityInfo?.action && (
-                <button
-                  type="button"
-                  className="action-btn btn-gold"
-                  disabled={!isHumanTurn || human.hasActedThisTurn || human.gold < cityInfo.cost}
-                  onClick={() => onDispatch({ type: 'USE_FACILITY', action: cityInfo.action! })}
-                >
-                  <div>
-                    <span>
-                      {cityInfo.label}
-                      {human.gold < cityInfo.cost && (
-                        <span className="disable-hint">(G不足:あと{cityInfo.cost - human.gold}G)</span>
+                  <button
+                    type="button"
+                    className="action-btn btn-gold"
+                    disabled={!isHumanTurn || human.hasActedThisTurn || human.gold < cityInfo.cost}
+                    onClick={() => onDispatch({ type: 'USE_FACILITY', action: cityInfo.action! })}
+                  >
+                    <div>
+                      <span>
+                        {cityInfo.label}
+                        {actedHint && <span className="disable-hint">{actedHint}</span>}
+                        {!actedHint && human.gold < cityInfo.cost && (
+                          <span className="disable-hint">(G不足:あと{cityInfo.cost - human.gold}G)</span>
+                        )}
+                      </span>
+                      {cityDiscountNote && (
+                        <span className="action-btn-sub">{cityDiscountNote}</span>
                       )}
-                    </span>
-                    {cityDiscountNote && (
-                      <span className="action-btn-sub">{cityDiscountNote}</span>
-                    )}
-                    {cityInfo.action === 'CITY_LOCK' && (
-                      <span className="action-btn-sub">※連邦％は増えず買収コストが2倍になります</span>
-                    )}
-                  </div>
-                  <span>-{cityInfo.cost}G</span>
-                </button>
+                      {cityInfo.action === 'CITY_LOCK' && (
+                        <span className="action-btn-sub">※未ロック中は買収対象！ロックで連邦％は増えず買収コスト2倍</span>
+                      )}
+                      {cityInfo.action === 'CITY_UPGRADE_LV2' && (
+                        <span className="action-btn-sub">※強化直後は未ロック（次ターンでロック保護可能）</span>
+                      )}
+                    </div>
+                    <span>-{cityInfo.cost}G</span>
+                  </button>
               )}
 
               {/* Altar Pay */}
@@ -636,11 +658,13 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 >
                   <div>傭兵雇用 {mercCost}G</div>
                   <span className="action-btn-sub">
-                    {human.mercenary
-                      ? '雇用済'
-                      : human.gold < mercCost
-                        ? `G不足(あと${mercCost - human.gold}G)`
-                        : `次戦ATK+${ACTIVE_BALANCE.mercenaryAtkBonus}/耐久${ACTIVE_BALANCE.mercenaryHpBuffer}`}
+                    {actedHint
+                      ? '行動済'
+                      : human.mercenary
+                        ? '雇用済'
+                        : human.gold < mercCost
+                          ? `G不足(あと${mercCost - human.gold}G)`
+                          : `次戦ATK+${ACTIVE_BALANCE.mercenaryAtkBonus}/耐久${ACTIVE_BALANCE.mercenaryHpBuffer}`}
                   </span>
                 </button>
                 <button
@@ -651,9 +675,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                 >
                   <div>古文書 {bookCost}G</div>
                   <span className="action-btn-sub">
-                    {human.gold < bookCost
-                      ? `G不足(あと${bookCost - human.gold}G)`
-                      : `解読+${ACTIVE_BALANCE.buyBookPoints + (human.contracts.includes('C3_ARCHIVIST_ASCENT') ? 1 : 0)}pt`}
+                    {actedHint
+                      ? '行動済'
+                      : human.gold < bookCost
+                        ? `G不足(あと${bookCost - human.gold}G)`
+                        : `解読+${ACTIVE_BALANCE.buyBookPoints + (human.contracts.includes('C3_ARCHIVIST_ASCENT') ? 1 : 0)}pt`}
                   </span>
                 </button>
               </div>
@@ -665,7 +691,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                   disabled={!isHumanTurn || human.hasActedThisTurn}
                   onClick={() => onDispatch({ type: 'REST' })}
                 >
-                  休息 (+HP / +{human.contracts.includes('C3_IRON_MONOPOLY') ? 0 : ACTIVE_BALANCE.restGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 5 : 0)}G)
+                  休息 (+HP / +{human.contracts.includes('C3_IRON_MONOPOLY') ? 0 : ACTIVE_BALANCE.restGold + (state.activeEraTheme === 'CH2_GOLDEN_VOYAGE' ? 5 : 0)}G){actedHint}
                 </button>
                 <button
                   type="button"
@@ -758,8 +784,25 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         {/* Log */}
         <section className={`card ${mobileTab !== 'LOG' ? 'hide-mobile' : ''}`}>
           <div className="card-title">
-            <span>行動ログ（直近30件）</span>
-            <span style={{ fontSize: 10 }}>Seed #{state.seed}</span>
+            <span>行動ログ（直近{recentLogs.length}件）</span>
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button
+                type="button"
+                className={logFilter === 'ALL' ? 'pill-btn active' : ''}
+                style={{ padding: '1px 6px', fontSize: 10 }}
+                onClick={() => setLogFilter('ALL')}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                className={logFilter === 'IMPORTANT' ? 'pill-btn active' : ''}
+                style={{ padding: '1px 6px', fontSize: 10 }}
+                onClick={() => setLogFilter('IMPORTANT')}
+              >
+                重要のみ
+              </button>
+            </div>
           </div>
           <div className="log-list">
             {recentLogs.map((l) => (

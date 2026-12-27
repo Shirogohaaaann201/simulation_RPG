@@ -4,11 +4,14 @@ import type { AiSpeed, CharId, GameState, VictoryRoute } from '../engine/types';
 const CURRENT_RUN_KEY = 'multi_victory_rpg_current_run';
 const META_RECORDS_KEY = 'multi_victory_rpg_meta_records';
 
+export type ConfirmMode = 'ALL' | 'IMPORTANT' | 'OFF';
+
 export interface MetaRecords {
   saveVersion: number;
   muted: boolean;
   aiSpeed: AiSpeed;
   confirmActions: boolean;
+  confirmMode: ConfirmMode;
   /** Key format: `${charId}:${route}` -> clear count */
   clears: Record<string, number>;
   bestRounds: Record<string, number>;
@@ -22,6 +25,7 @@ export function createDefaultMetaRecords(): MetaRecords {
     muted: false,
     aiSpeed: 'NORMAL',
     confirmActions: true,
+    confirmMode: 'ALL',
     clears: {},
     bestRounds: {},
     totalGamesPlayed: 0,
@@ -100,9 +104,17 @@ export function loadMetaRecords(): MetaRecords {
       storage.removeItem(META_RECORDS_KEY);
       return createDefaultMetaRecords();
     }
+    const migratedMode: ConfirmMode =
+      parsed.confirmMode === 'ALL' || parsed.confirmMode === 'IMPORTANT' || parsed.confirmMode === 'OFF'
+        ? parsed.confirmMode
+        : parsed.confirmActions === false
+          ? 'OFF'
+          : 'ALL';
     return {
       ...createDefaultMetaRecords(),
       ...parsed,
+      confirmMode: migratedMode,
+      confirmActions: migratedMode !== 'OFF',
       clears: parsed.clears && typeof parsed.clears === 'object' ? parsed.clears : {},
       bestRounds: parsed.bestRounds && typeof parsed.bestRounds === 'object' ? parsed.bestRounds : {},
     };
